@@ -35,7 +35,7 @@ use ticoraw::{DecodedRaw, NefInspection, RawCodec, TicoError};
 
 /// Version of the C ABI described by `ticoraw.h`. It increases whenever a function, status,
 /// constant or struct field is added; nothing is ever removed or changed.
-pub const TR_ABI_VERSION: u32 = 1;
+pub const TR_ABI_VERSION: u32 = 2;
 
 /// Result of every fallible `tr_*` function. `TR_STATUS_OK` is 0; every other value is a
 /// failure whose message `tr_last_error_message()` returns.
@@ -76,6 +76,8 @@ pub enum TrStatus {
     TooLarge = 22,
     /// The preview JPEG encoder failed (`ticoraw_dng::Error::Preview`).
     Preview = 23,
+    /// Writing to an output sink failed (`ticoraw_dng::Error::Io`).
+    Io = 24,
     /// A bug in the library: a Rust panic was caught at the C boundary. The message says
     /// where; please report it.
     Panic = 100,
@@ -103,6 +105,7 @@ impl From<&ticoraw_dng::Error> for TrStatus {
             Error::InvalidMetadata(_) => Self::InvalidMetadata,
             Error::TooLarge(_) => Self::TooLarge,
             Error::Preview(_) => Self::Preview,
+            Error::Io(_) => Self::Io,
         }
     }
 }
@@ -198,6 +201,40 @@ pub struct TrCrop {
     pub height: usize,
 }
 
+/// Summary of a bare TicoRAW codestream's main header (`tr_inspect_codestream()`).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TrCodestreamInfo {
+    /// Frame width in photosites (`Wf`).
+    pub width: usize,
+    /// Frame height in photosites (`Hf`).
+    pub height: usize,
+    /// Bits per sample (`Br` / `14` on Nikon HE/HE\*).
+    pub bits_per_sample: u16,
+    /// Number of slices (`0` when `supported == 0`).
+    pub slices: usize,
+    /// Number of precinct rows (`0` when `supported == 0`).
+    pub precincts: usize,
+    /// Number of wavelet bands.
+    pub bands: usize,
+    /// Nonzero when the codestream is within the supported profile.
+    pub supported: u32,
+}
+
+/// Options for `tr_decode_ticoraw_into()`. A zero-initialised struct with `struct_size` set
+/// gives the defaults, as does passing `NULL`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct TrDecodeOptions {
+    /// `sizeof(TrDecodeOptions)` as the caller was compiled.
+    pub struct_size: u32,
+    /// Worker threads (`0` = default all cores, `1` = sequential).
+    pub threads: u32,
+}
+
+/// Smallest `struct_size` accepted for `TrDecodeOptions`.
+pub(crate) const DECODE_OPTIONS_V1_SIZE: usize = size_of::<TrDecodeOptions>();
+
 /// A decoded raw image (opaque). Created by `tr_decode_nef()`, read with the
 /// `tr_raw_*` accessors, released with `tr_raw_free()`. It is immutable, so several
 /// threads may read one handle at once.
@@ -206,13 +243,16 @@ pub struct TrRaw {
     raw: DecodedRaw,
     make: CString,
     model: CString,
+    unique_camera_model: CString,
 }
 
 impl TrRaw {
     fn new(raw: DecodedRaw) -> Self {
+        let ucm = ticoraw::unique_camera_model(&raw.make, &raw.model);
         Self {
             make: c_string(&raw.make),
             model: c_string(&raw.model),
+            unique_camera_model: c_string(&ucm),
             raw,
         }
     }
@@ -363,6 +403,36 @@ fn c_string(s: &str) -> CString {
 /// Decodes a NEF into a handle.
 pub(crate) fn decode(nef: &[u8]) -> Result<TrRaw, Failure> {
     Ok(TrRaw::new(ticoraw::decode_nef(nef)?))
+}
+
+/// Inspects a bare TicoRAW codestream.
+pub(crate) fn inspect_codestream(cs: &[u8]) -> Result<TrCodestreamInfo, Failure> {
+    let info = ticoraw::inspect_codestream(cs)?;
+    Ok(TrCodestreamInfo {
+        width: info.header.pih.wf as usize,
+        height: info.header.pih.hf as usize,
+        bits_per_sample: info.header.pih.br as u16,
+        slices: info.slices,
+        precincts: info.precincts,
+        bands: info.bands,
+        supported: u32::from(info.unsupported.is_none()),
+    })
+}
+
+/// Decodes a bare TicoRAW codestream directly into `out`.
+pub(crate) fn decode_ticoraw_into(
+    cs: &[u8],
+    out: &mut [u16],
+    threads: usize,
+) -> Result<(usize, usize), Failure> {
+    Ok(ticoraw::decode_ticoraw_into_with_threads(cs, out, threads)?)
+}
+
+/// Extracts or renders a standalone JPEG preview from a NEF.
+pub(crate) fn extract_preview(nef: &[u8]) -> Result<(TrBuffer, usize, usize, bool), Failure> {
+    let p = ticoraw_dng::extract_preview(nef)?;
+    let is_srgb = p.color_space == ticoraw_dng::PreviewColorSpace::Srgb;
+    Ok((TrBuffer::binary(p.jpeg), p.width, p.height, is_srgb))
 }
 
 /// The pieces of a `TrDngOptions` that live behind pointers, already read by the caller.

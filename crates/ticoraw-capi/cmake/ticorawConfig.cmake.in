@@ -1,0 +1,9 @@
+@PACKAGE_INIT@
+
+if(NOT TARGET ticoraw::ticoraw)
+  add_library(ticoraw::ticoraw UNKNOWN IMPORTED)
+  set_target_properties(ticoraw::ticoraw PROPERTIES
+    IMPORTED_LOCATION "${PACKAGE_PREFIX_DIR}/lib/@TICORAW_LIB_NAME@"
+    INTERFACE_INCLUDE_DIRECTORIES "${PACKAGE_PREFIX_DIR}/include"
+  )
+endif()

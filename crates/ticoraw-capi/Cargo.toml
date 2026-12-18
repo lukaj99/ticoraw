@@ -17,6 +17,14 @@ name = "ticoraw_capi"
 # cdylib and staticlib for C callers; rlib so the Rust tests can call the extern functions.
 crate-type = ["cdylib", "staticlib", "rlib"]
 
+[package.metadata.capi.header]
+name = "ticoraw"
+generation = false
+
+[package.metadata.capi.pkg_config]
+name = "ticoraw"
+filename = "ticoraw"
+
 [features]
 default = ["parallel"]
 # Decode and encode on all cores (enables the same feature of ticoraw and ticoraw-dng).

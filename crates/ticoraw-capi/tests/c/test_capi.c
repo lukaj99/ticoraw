@@ -206,11 +206,21 @@ int main(int argc, char **argv) {
   CHECK(tr_raw_width(NULL) == 0);
   CHECK(tr_raw_pixels(NULL) == NULL);
   CHECK(tr_raw_model(NULL) == NULL);
+  CHECK(tr_raw_unique_camera_model(NULL) == NULL);
+  CHECK(tr_raw_is_hlg(NULL) == 0);
   CHECK(tr_buffer_len(NULL) == 0);
   CHECK(tr_buffer_data(NULL) == NULL);
   CHECK(tr_raw_black_level(NULL, black) == TR_STATUS_NULL_POINTER);
   tr_raw_free(NULL);
   tr_buffer_free(NULL);
+
+  /* Standalone preview extraction on synthetic NEF (rendered fallback). */
+  TrBuffer *prev = NULL;
+  size_t pw = 0, ph = 0;
+  uint32_t is_srgb = 0;
+  CHECK(tr_extract_preview(nef, len, &prev, &pw, &ph, &is_srgb) == TR_STATUS_OK);
+  CHECK(prev != NULL && tr_buffer_len(prev) > 0 && pw > 0 && ph > 0 && is_srgb == 1);
+  tr_buffer_free(prev);
 
   free(nef);
 
