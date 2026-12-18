@@ -15,7 +15,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use ticoraw::{NikonCompression, RawCodec};
-use ticoraw_dng::{CarriedMetadata, Compression, Preview};
+use ticoraw_dng::{Compression, Preview};
 
 use crate::args::{Arg, Args};
 use crate::decode::{same_file, write_output};
@@ -49,9 +49,10 @@ Options:
   --uncompressed      Store the mosaic uncompressed (2 bytes per pixel: about 1.7 to 2.6
                       times the size of the default DNG)
   --no-preview        Leave out the embedded preview (the thumbnail stays)
-  --with-sidecar      Use the sidecar <name>.xmp (any case) next to each NEF, as written by
-                      Lightroom, Bridge or Capture One, as the DNG's XMP instead of the
-                      NEF's own packet (a regular file of at most 16 MB)
+  --no-xmp            Do not copy the NEF's embedded XMP packet into the DNG
+  --with-sidecar      Use the sidecar <name>.xmp or <name>.<ext>.xmp (any case) next to each
+                      NEF, as written by Lightroom, Capture One, darktable or digiKam, as the
+                      DNG's XMP instead of the NEF's own packet (a regular file of at most 16 MB)
   -j, --jobs <n>      Files converted at once [default: up to 4, and on Linux and macOS at
                       most one per 2 GB of memory; each file already uses every core]
   --json              Print JSON Lines (one event per file, then a summary) instead of text
@@ -79,6 +80,7 @@ pub enum Existing {
 }
 
 #[derive(Debug)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct Options {
     pub inputs: Vec<PathBuf>,
     pub out_dir: Option<PathBuf>,
@@ -86,6 +88,7 @@ pub struct Options {
     pub existing: Existing,
     pub compression: Compression,
     pub preview: Preview,
+    pub carry_xmp: bool,
     pub with_sidecar: bool,
     pub jobs: Option<NonZeroUsize>,
     pub json: bool,
@@ -100,6 +103,7 @@ pub fn parse(args: &mut Args) -> Result<Option<Options>, String> {
         existing: Existing::Fail,
         compression: Compression::LosslessJpeg,
         preview: Preview::Auto,
+        carry_xmp: true,
         with_sidecar: false,
         jobs: None,
         json: false,
@@ -115,6 +119,7 @@ pub fn parse(args: &mut Args) -> Result<Option<Options>, String> {
                 "-f" | "--force" => force = true,
                 "--uncompressed" => o.compression = Compression::Uncompressed,
                 "--no-preview" => o.preview = Preview::None,
+                "--no-xmp" => o.carry_xmp = false,
                 "--with-sidecar" => o.with_sidecar = true,
                 "-j" | "--jobs" => {
                     let v = args.value(&s)?;
@@ -249,7 +254,8 @@ impl Sidecars {
             index
         });
         let stem = nef.file_stem()?.to_string_lossy().to_lowercase();
-        index.get(&stem).cloned()
+        let full_name = nef.file_name()?.to_string_lossy().to_lowercase();
+        index.get(&stem).or_else(|| index.get(&full_name)).cloned()
     }
 }
 
@@ -333,29 +339,28 @@ fn convert_one(job: &Job, o: &Options) -> Result<Done, String> {
     };
     let extra_xmp = job.sidecar.as_deref().map(read_sidecar).transpose()?;
 
-    let raw = ticoraw::decode_nef(&nef).map_err(|e| e.to_string())?;
-    let carried = CarriedMetadata::from_nef(&nef).map_err(|e| e.to_string())?;
     let bytes_in = nef.len() as u64;
-    drop(nef);
-    let warning = raw.color.color_matrix.is_none().then(|| {
-        format!(
-            "no colour profile for {:?}: the DNG has an identity colour matrix, so its colours \
-             will be wrong in raw processors",
-            raw.model
-        )
-    });
+    let mtime = std::fs::metadata(&job.input).and_then(|m| m.modified()).ok();
     let opts = ticoraw_dng::Options {
         compression: o.compression,
         preview: o.preview,
+        carry_xmp: o.carry_xmp,
         extra_xmp,
         original_raw_file_name: job
             .input
             .file_name()
             .map(|n| n.to_string_lossy().into_owned()),
-        ..ticoraw_dng::Options::default()
     };
-    let dng = ticoraw_dng::write(&raw, &carried, &opts).map_err(|e| e.to_string())?;
-    drop((raw, carried));
+    let report = ticoraw_dng::convert_with_report(&nef, &opts).map_err(|e| e.to_string())?;
+    drop(nef);
+    let warning = (!report.has_color_profile).then(|| {
+        format!(
+            "no colour profile for {:?}: the DNG has an identity colour matrix, so its colours \
+             will be wrong in raw processors",
+            report.model
+        )
+    });
+    let dng = report.dng;
 
     if let Some(dir) = job.output.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
@@ -364,6 +369,12 @@ fn convert_one(job: &Job, o: &Options) -> Result<Done, String> {
         CliError::Failure(m) => m,
         CliError::Output(e) => e.to_string(),
     })?;
+    if let Some(t) = mtime {
+        let _ = std::fs::File::options()
+            .write(true)
+            .open(&job.output)
+            .and_then(|f| f.set_modified(t));
+    }
     Ok(Done::Converted {
         bytes_in,
         bytes_out: dng.len() as u64,
@@ -843,6 +854,7 @@ mod tests {
             existing: Existing::Fail,
             compression: Compression::LosslessJpeg,
             preview: Preview::Auto,
+            carry_xmp: true,
             with_sidecar: false,
             jobs: None,
             json: false,
@@ -921,7 +933,7 @@ mod tests {
         let mut s = Sidecars::default();
         assert_eq!(s.find(&dir.join("a.NEF")), Some(dir.join("a.XMP")));
         assert_eq!(s.find(&dir.join("b.nef")), None);
-        assert_eq!(s.find(&dir.join("c.nef")), None);
+        assert_eq!(s.find(&dir.join("c.nef")), Some(dir.join("c.nef.xmp")));
         std::fs::write(dir.join("bad.xmp"), b"<html/>").unwrap();
         assert!(
             read_sidecar(&dir.join("bad.xmp"))

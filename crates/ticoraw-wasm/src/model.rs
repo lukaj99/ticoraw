@@ -157,6 +157,7 @@ impl From<&ticoraw_dng::Error> for ErrorInfo {
             E::InvalidMetadata(_) => "InvalidMetadata",
             E::TooLarge(_) => "TooLarge",
             E::Preview(_) => "Preview",
+            E::Io(_) => "Io",
         };
         Self {
             kind,
