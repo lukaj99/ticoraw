@@ -26,7 +26,7 @@ Group's software; its licence text, with the copyright notices, is reproduced be
 | crossbeam-deque | 0.8.8 | MIT OR Apache-2.0 | https://github.com/crossbeam-rs/crossbeam |
 | crossbeam-epoch | 0.9.21 | MIT OR Apache-2.0 | https://github.com/crossbeam-rs/crossbeam |
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 | https://github.com/crossbeam-rs/crossbeam |
-| ctrlc | 3.5.2 | MIT OR Apache-2.0 | https://github.com/Detegr/rust-ctrlc.git |
+| ctrlc | 3.5.3 | MIT OR Apache-2.0 | https://github.com/Detegr/rust-ctrlc.git |
 | dispatch2 | 0.3.1 | Zlib OR Apache-2.0 OR MIT | https://github.com/madsmtm/objc2 |
 | either | 1.19.0 | MIT OR Apache-2.0 | https://github.com/rayon-rs/either |
 | errno | 0.3.14 | MIT OR Apache-2.0 | https://github.com/lambda-fairy/rust-errno |
@@ -540,7 +540,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### MIT License
 
-Used by: ctrlc 3.5.2, linux-raw-sys 0.12.1, once_cell 1.21.4, pin-project-lite 0.2.17, proc-macro2 1.0.107, quote 1.0.47, rustix 1.1.6, syn 3.0.9, unicode-ident 1.0.27
+Used by: ctrlc 3.5.3, linux-raw-sys 0.12.1, once_cell 1.21.4, pin-project-lite 0.2.17, proc-macro2 1.0.107, quote 1.0.47, rustix 1.1.6, syn 3.0.9, unicode-ident 1.0.27
 
 ```text
 Permission is hereby granted, free of charge, to any
