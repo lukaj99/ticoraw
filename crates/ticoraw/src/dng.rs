@@ -768,6 +768,7 @@ mod tests {
     fn sample_raw() -> DecodedRaw {
         let (w, h) = (6, 4);
         DecodedRaw {
+            is_hlg: false,
             make: "NIKON CORPORATION".into(),
             model: "TEST".into(),
             image: CfaImage {

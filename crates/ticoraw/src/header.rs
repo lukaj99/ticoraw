@@ -287,6 +287,31 @@ impl TransferCurve {
         };
         (self.black + ((q + 163_840) >> 18)).clamp(0, 16383) as u16
     }
+
+    /// Precomputes a 65,536-entry lookup table for branchless, bit-exact mapping.
+    #[must_use]
+    pub fn to_lut(&self) -> TransferCurveLut {
+        let mut table = vec![0u16; 65536].into_boxed_slice();
+        for (idx, slot) in table.iter_mut().enumerate() {
+            *slot = self.apply(idx as i32 - 32768);
+        }
+        TransferCurveLut { table }
+    }
+}
+
+/// Precomputed 65,536-entry lookup table for [`TransferCurve::apply`].
+#[derive(Debug, Clone)]
+pub struct TransferCurveLut {
+    table: Box<[u16]>,
+}
+
+impl TransferCurveLut {
+    /// Maps one inverse-Star-Tetrix output sample to a 14-bit raw value.
+    #[inline]
+    #[must_use]
+    pub fn apply(&self, v: i32) -> u16 {
+        self.table[(v.clamp(-32768, 32767) + 32768) as usize]
+    }
 }
 
 #[cfg(test)]
@@ -321,6 +346,10 @@ mod tests {
         ];
         for (v, want) in cases {
             assert_eq!(c.apply(v), want, "v = {v}");
+        }
+        let lut = c.to_lut();
+        for v in [-40000, -32768, -20000, -16513, 0, 10000, 32767, 40000] {
+            assert_eq!(lut.apply(v), c.apply(v), "lut v = {v}");
         }
     }
 

@@ -111,6 +111,8 @@ pub struct DecodedRaw {
     /// in Nikon's HLG tone mode. `None` when unknown (DNG readers then assume 0). Written to
     /// the DNG as `BaselineExposure`.
     pub baseline_exposure: Option<(i32, i32)>,
+    /// `true` when the frame was shot in Nikon's HLG tone mode.
+    pub is_hlg: bool,
 }
 
 /// A rectangle inside the CFA mosaic, in photosites.
@@ -283,7 +285,12 @@ pub fn inspect_nef_prefix(prefix: &[u8], file_len: usize) -> Result<NefInspectio
     })
 }
 
-fn inspect_codestream(cs: &[u8]) -> Result<CodestreamInfo> {
+/// Inspects a bare TicoRAW codestream's main header (SOC..SLH) without a NEF container.
+///
+/// # Errors
+///
+/// [`TicoError::Header`], [`TicoError::Truncated`], or [`TicoError::Unsupported`].
+pub fn inspect_codestream(cs: &[u8]) -> Result<CodestreamInfo> {
     let header = header::parse_main_header(cs)?;
     let curve = TransferCurve::from_extension(&header.pih.extension)?;
     let (layout, unsupported) = match Layout::new(&header) {
@@ -323,6 +330,19 @@ fn inspect_codestream(cs: &[u8]) -> Result<CodestreamInfo> {
 /// - Any error of [`decode_ticoraw`] for a malformed codestream.
 pub fn decode_nef(nef: &[u8]) -> Result<DecodedRaw> {
     let c = container::parse_nef(nef)?;
+    decode_container(&c)
+}
+
+/// Decodes a NEF already parsed by [`container::parse_nef_full`].
+///
+/// # Errors
+///
+/// Same as [`decode_nef`].
+pub fn decode_parsed_nef(parsed: &container::ParsedNef<'_>) -> Result<DecodedRaw> {
+    decode_container(&parsed.container)
+}
+
+fn decode_container(c: &container::NefContainer<'_>) -> Result<DecodedRaw> {
     if c.codec != RawCodec::TicoRaw {
         return Err(TicoError::Unsupported(
             "raw strip is not High Efficiency (TicoRAW) encoded".into(),
@@ -356,11 +376,12 @@ pub fn decode_nef(nef: &[u8]) -> Result<DecodedRaw> {
         })
         .filter(|r| r.width > 0 && r.height > 0 && r.x + r.width <= wf && r.y + r.height <= hf);
     Ok(DecodedRaw {
-        make: c.make,
-        model: c.model,
+        make: c.make.clone(),
+        model: c.model.clone(),
         orientation: c.orientation,
         crop,
         baseline_exposure,
+        is_hlg: c.maker_note.is_hlg(),
         image,
         color: ColorInfo {
             cfa_pattern: c.cfa_pattern,
@@ -453,6 +474,76 @@ fn camera_profile(model: &str) -> (u16, Option<[(i32, i32); 9]>) {
 ///   data: a sub-packet that overruns its declared length or the precinct, a unary code
 ///   that is too long, or a GCLI that exceeds `Bw` or implies more than 15 bit planes.
 pub fn decode_ticoraw(cs: &[u8]) -> Result<CfaImage> {
+    let (planes, w, h, curve) = decode_ticoraw_planes(cs)?;
+    let pixels = mct::assemble_rggb(&planes, w, h, &curve);
+    Ok(CfaImage {
+        width: 2 * w,
+        height: 2 * h,
+        pixels,
+    })
+}
+
+/// Decodes a bare TicoRAW codestream (SOC..EOC) into `out` (`out.len() == Wf * Hf`) using
+/// `threads` worker threads (`0` = default pool, `1` = sequential).
+///
+/// # Errors
+///
+/// Same as [`decode_ticoraw_into`].
+pub fn decode_ticoraw_into_with_threads(
+    cs: &[u8],
+    out: &mut [u16],
+    threads: usize,
+) -> Result<(usize, usize)> {
+    if threads == 1 {
+        return decode_ticoraw_into_seq(cs, out);
+    }
+    #[cfg(feature = "parallel")]
+    if threads > 1 {
+        if let Ok(pool) = rayon::ThreadPoolBuilder::new().num_threads(threads).build() {
+            return pool.install(|| decode_ticoraw_into(cs, out));
+        }
+    }
+    decode_ticoraw_into(cs, out)
+}
+
+fn decode_ticoraw_into_seq(cs: &[u8], out: &mut [u16]) -> Result<(usize, usize)> {
+    // When `parallel` is disabled, `decode_ticoraw_into` is already sequential.
+    #[cfg(not(feature = "parallel"))]
+    {
+        decode_ticoraw_into(cs, out)
+    }
+    #[cfg(feature = "parallel")]
+    {
+        if let Ok(pool) = rayon::ThreadPoolBuilder::new().num_threads(1).build() {
+            return pool.install(|| decode_ticoraw_into(cs, out));
+        }
+        decode_ticoraw_into(cs, out)
+    }
+}
+
+/// Decodes a bare TicoRAW codestream (SOC..EOC) directly into a caller-owned `out` buffer
+/// (`out.len() == Wf * Hf`), returning `(Wf, Hf)`.
+///
+/// # Errors
+///
+/// Same as [`decode_ticoraw`], plus [`TicoError::Header`] if `out.len()` does not equal
+/// `Wf * Hf`.
+pub fn decode_ticoraw_into(cs: &[u8], out: &mut [u16]) -> Result<(usize, usize)> {
+    let (planes, w, h, curve) = decode_ticoraw_planes(cs)?;
+    let expected = 4 * w * h;
+    if out.len() != expected {
+        return Err(TicoError::Header(format!(
+            "output buffer length {} does not match {}x{} ({expected} photosites)",
+            out.len(),
+            2 * w,
+            2 * h
+        )));
+    }
+    mct::assemble_rggb_into(&planes, w, h, &curve, out);
+    Ok((2 * w, 2 * h))
+}
+
+fn decode_ticoraw_planes(cs: &[u8]) -> Result<([Vec<i32>; 4], usize, usize, TransferCurve)> {
     let header = header::parse_main_header(cs)?;
     let curve = TransferCurve::from_extension(&header.pih.extension)?;
     let layout = Layout::new(&header)?;
@@ -496,28 +587,27 @@ pub fn decode_ticoraw(cs: &[u8]) -> Result<CfaImage> {
         results.into_iter().collect::<Result<Vec<()>>>()?;
     }
 
-    // Inverse wavelet per component.
+    // Inverse wavelet per component, reusing one scratch plane across components.
+    let mut scratch_plane = vec![0i32; w * h];
     for (c, plane) in planes.iter_mut().enumerate() {
         let levels = layout.nlx[c];
         if levels == 0 {
             continue;
         }
-        par_chunks_mut(plane, w, |y, row| {
-            let mut scratch = Vec::new();
-            wavelet::synthesize_row(row, if y % 2 == 0 { levels } else { 1 }, &mut scratch);
-        });
-        let mut out = vec![0i32; w * h];
-        wavelet::synthesize_columns(plane, w, &mut out);
-        *plane = out;
+        par_chunks_mut_init(
+            plane,
+            w,
+            || Vec::with_capacity(w),
+            |scratch, y, row| {
+                wavelet::synthesize_row(row, if y % 2 == 0 { levels } else { 1 }, scratch);
+            },
+        );
+        wavelet::synthesize_columns(plane, w, &mut scratch_plane);
+        std::mem::swap(plane, &mut scratch_plane);
     }
 
     mct::inverse_star_tetrix(&mut planes, w, h);
-    let pixels = mct::assemble_rggb(&planes, w, h, &curve);
-    Ok(CfaImage {
-        width: 2 * w,
-        height: 2 * h,
-        pixels,
-    })
+    Ok((planes, w, h, curve))
 }
 
 /// Byte ranges of each slice's precinct data (after its SLH), validated against EOC.
@@ -625,6 +715,32 @@ pub(crate) fn par_chunks_mut<T: Send>(
     f: impl Fn(usize, &mut [T]) + Sync + Send,
 ) {
     data.chunks_mut(size).enumerate().for_each(|(i, c)| f(i, c));
+}
+
+#[cfg(feature = "parallel")]
+pub(crate) fn par_chunks_mut_init<T: Send, S>(
+    data: &mut [T],
+    size: usize,
+    init: impl Fn() -> S + Sync + Send,
+    f: impl Fn(&mut S, usize, &mut [T]) + Sync + Send,
+) {
+    use rayon::prelude::*;
+    data.par_chunks_mut(size)
+        .enumerate()
+        .for_each_init(init, |s, (i, c)| f(s, i, c));
+}
+
+#[cfg(not(feature = "parallel"))]
+pub(crate) fn par_chunks_mut_init<T: Send, S>(
+    data: &mut [T],
+    size: usize,
+    init: impl Fn() -> S + Sync + Send,
+    f: impl Fn(&mut S, usize, &mut [T]) + Sync + Send,
+) {
+    let mut s = init();
+    data.chunks_mut(size)
+        .enumerate()
+        .for_each(|(i, c)| f(&mut s, i, c));
 }
 
 #[cfg(test)]
