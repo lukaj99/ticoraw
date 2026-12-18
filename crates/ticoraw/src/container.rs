@@ -23,6 +23,8 @@ pub struct NefContainer<'a> {
     pub make: String,
     /// TIFF `Model` of IFD0.
     pub model: String,
+    /// TIFF `Software` of IFD0 (firmware version on Nikon bodies, empty if absent).
+    pub software: String,
     /// Width of the raw IFD, in photosites.
     pub width: usize,
     /// Height of the raw IFD, in photosites.
@@ -101,10 +103,55 @@ pub fn parse_nef(nef: &[u8]) -> Result<NefContainer<'_>> {
 /// as it fits in `file_len` and its first 4 bytes are present.
 pub fn parse_nef_prefix(nef: &[u8], file_len: usize) -> Result<NefContainer<'_>> {
     let t = Tiff::parse(nef, 0)?;
+    let ifds = tiff::all_ifds(&t)?;
+    build_container(&t, &ifds, nef, file_len)
+}
+
+/// A NEF parsed once into both its decoder container and its carried-metadata ranges.
+#[derive(Debug, Clone)]
+pub struct ParsedNef<'a> {
+    /// Original NEF bytes.
+    pub nef: &'a [u8],
+    /// Raw strip, dimensions, and MakerNote fields.
+    pub container: NefContainer<'a>,
+    /// EXIF/GPS/XMP/MakerNote/preview byte ranges.
+    pub metadata: NefMetadata,
+}
+
+/// Parses a NEF's TIFF tree once into both [`NefContainer`] and [`NefMetadata`].
+///
+/// # Errors
+///
+/// Same as [`parse_nef`] and [`parse_metadata`].
+pub fn parse_nef_full(nef: &[u8]) -> Result<ParsedNef<'_>> {
+    let t = Tiff::parse(nef, 0)?;
+    let ifds = tiff::all_ifds(&t)?;
+    let container = build_container(&t, &ifds, nef, nef.len())?;
+    if container.strip.len() != container.strip_len {
+        return Err(TicoError::Truncated {
+            what: "raw strip",
+            offset: container.strip_offset + container.strip.len(),
+        });
+    }
+    let metadata = build_metadata(&t, &ifds, nef)?;
+    Ok(ParsedNef {
+        nef,
+        container,
+        metadata,
+    })
+}
+
+fn build_container<'a>(
+    t: &Tiff<'a>,
+    ifds: &[Ifd],
+    nef: &'a [u8],
+    file_len: usize,
+) -> Result<NefContainer<'a>> {
     let ifd0 = t.ifd(t.first_ifd)?;
     let make = ifd0.get(0x10F).map(|e| t.ascii(e)).unwrap_or_default();
     let model = ifd0.get(0x110).map(|e| t.ascii(e)).unwrap_or_default();
-    let orientation = tiff::first_uint(&t, &ifd0, 0x112)?
+    let software = ifd0.get(0x131).map(|e| t.ascii(e)).unwrap_or_default();
+    let orientation = tiff::first_uint(t, &ifd0, 0x112)?
         .filter(|o| (1..=8).contains(o))
         .unwrap_or(1) as u16;
     if !make.to_ascii_uppercase().starts_with("NIKON") {
@@ -112,18 +159,17 @@ pub fn parse_nef_prefix(nef: &[u8], file_len: usize) -> Result<NefContainer<'_>>
             "not a Nikon file (Make = {make:?})"
         )));
     }
-    let ifds = tiff::all_ifds(&t)?;
     let raw = ifds
         .iter()
-        .filter(|ifd| tiff::first_uint(&t, ifd, 0xFE).ok().flatten() == Some(0))
-        .filter(|ifd| tiff::first_uint(&t, ifd, 0x106).ok().flatten() == Some(32803))
-        .max_by_key(|ifd| tiff::first_uint(&t, ifd, 0x100).ok().flatten().unwrap_or(0))
+        .filter(|ifd| tiff::first_uint(t, ifd, 0xFE).ok().flatten() == Some(0))
+        .filter(|ifd| tiff::first_uint(t, ifd, 0x106).ok().flatten() == Some(32803))
+        .max_by_key(|ifd| tiff::first_uint(t, ifd, 0x100).ok().flatten().unwrap_or(0))
         .ok_or_else(|| TicoError::Container("no CFA raw IFD".into()))?;
-    let width = tiff::require_uint(&t, raw, 0x100)? as usize;
-    let height = tiff::require_uint(&t, raw, 0x101)? as usize;
-    let bits_per_sample = tiff::require_uint(&t, raw, 0x102)? as u16;
-    let strip_offset = tiff::require_uint(&t, raw, 0x111)? as usize;
-    let strip_len = tiff::require_uint(&t, raw, 0x117)? as usize;
+    let width = tiff::require_uint(t, raw, 0x100)? as usize;
+    let height = tiff::require_uint(t, raw, 0x101)? as usize;
+    let bits_per_sample = tiff::require_uint(t, raw, 0x102)? as u16;
+    let strip_offset = tiff::require_uint(t, raw, 0x111)? as usize;
+    let strip_len = tiff::require_uint(t, raw, 0x117)? as usize;
     let strip_end = strip_offset.saturating_add(strip_len);
     if strip_end > file_len || strip_offset.saturating_add(4) > nef.len() {
         return Err(TicoError::Truncated {
@@ -144,10 +190,11 @@ pub fn parse_nef_prefix(nef: &[u8], file_len: usize) -> Result<NefContainer<'_>>
         }
         _ => [0, 1, 1, 2],
     };
-    let maker_note = find_maker_note(&t, &ifds)?.unwrap_or_default();
+    let maker_note = find_maker_note(t, ifds)?.unwrap_or_default();
     Ok(NefContainer {
         make,
         model,
+        software,
         width,
         height,
         bits_per_sample,
@@ -198,9 +245,13 @@ pub struct NefMetadata {
 pub fn parse_metadata(nef: &[u8]) -> Result<NefMetadata> {
     let t = Tiff::parse(nef, 0)?;
     let ifds = tiff::all_ifds(&t)?;
+    build_metadata(&t, &ifds, nef)
+}
+
+fn build_metadata(t: &Tiff<'_>, ifds: &[Ifd], nef: &[u8]) -> Result<NefMetadata> {
     let ifd0 = t.ifd(t.first_ifd)?;
     let pointer =
-        |tag| -> Result<Option<u32>> { Ok(tiff::first_uint(&t, &ifd0, tag)?.map(|v| v as u32)) };
+        |tag| -> Result<Option<u32>> { Ok(tiff::first_uint(t, &ifd0, tag)?.map(|v| v as u32)) };
     let exif_ifd = pointer(0x8769)?;
     let gps_ifd = pointer(0x8825)?;
     let range = |e: &tiff::Entry| {
@@ -215,8 +266,8 @@ pub fn parse_metadata(nef: &[u8]) -> Result<NefMetadata> {
     let jpeg_previews = ifds
         .iter()
         .filter_map(|ifd| {
-            let at = tiff::first_uint(&t, ifd, 0x201).ok()??;
-            let len = tiff::first_uint(&t, ifd, 0x202).ok()??;
+            let at = tiff::first_uint(t, ifd, 0x201).ok()??;
+            let len = tiff::first_uint(t, ifd, 0x202).ok()??;
             let start = usize::try_from(at).ok()?;
             let end = start.checked_add(usize::try_from(len).ok()?)?;
             nef.get(start..end)

@@ -54,28 +54,62 @@ pub(crate) fn extract_tile(
     tile
 }
 
+/// Encodes tile (`tx`, `ty`) of a `width` x `height` raster directly from `pixels` for
+/// interior tiles, falling back to `extract_tile` for padded edge tiles.
+pub(crate) fn encode_tile_strided(
+    pixels: &[u16],
+    width: usize,
+    height: usize,
+    tx: usize,
+    ty: usize,
+) -> Vec<u8> {
+    let x0 = tx * TILE;
+    let y0 = ty * TILE;
+    if x0 + TILE <= width && y0 + TILE <= height {
+        return encode_tile_with_stride(&pixels[y0 * width + x0..], width, TILE, TILE);
+    }
+    let tile = extract_tile(pixels, width, height, tx, ty);
+    encode_tile(&tile, TILE, TILE)
+}
+
 /// Encodes a `tile_width` x `tile_height` tile (`tile_width` even) as a 16-bit, two-component,
 /// predictor-1 lossless JPEG stream.
 pub(crate) fn encode_tile(tile: &[u16], tile_width: usize, tile_height: usize) -> Vec<u8> {
     debug_assert!(tile_width % 2 == 0 && tile.len() == tile_width * tile_height);
+    encode_tile_with_stride(tile, tile_width, tile_width, tile_height)
+}
+
+fn encode_tile_with_stride(
+    tile: &[u16],
+    stride: usize,
+    tile_width: usize,
+    tile_height: usize,
+) -> Vec<u8> {
+    debug_assert!(tile_width % 2 == 0 && stride >= tile_width);
     let cols = tile_width / 2;
-    // Pass 1: differences (stored wrapped to 16 bits) and their category histograms.
-    let mut diffs = vec![0u16; tile.len()];
+    let n_samples = tile_width * tile_height;
+    // Pass 1: differences (stored wrapped to 16 bits), their categories, and histograms.
+    let mut diffs = vec![0u16; n_samples];
+    let mut cats = vec![0u8; n_samples];
     let mut hist = [[0u32; CATEGORIES]; 2];
     for y in 0..tile_height {
-        let row = y * tile_width;
+        let src_row = y * stride;
+        let dst_row = y * tile_width;
         for x in 0..tile_width {
-            let i = row + x;
+            let si = src_row + x;
+            let di = dst_row + x;
             let pred = if x >= 2 {
-                tile[i - 2]
+                tile[si - 2]
             } else if y > 0 {
-                tile[i - tile_width]
+                tile[si - stride]
             } else {
                 1 << 15
             };
-            let d = tile[i].wrapping_sub(pred);
-            diffs[i] = d;
-            hist[x & 1][category(d)] += 1;
+            let d = tile[si].wrapping_sub(pred);
+            let s = category(d);
+            diffs[di] = d;
+            cats[di] = s as u8;
+            hist[x & 1][s] += 1;
         }
     }
     let tables = [
@@ -83,7 +117,7 @@ pub(crate) fn encode_tile(tile: &[u16], tile_width: usize, tile_height: usize) -
         Table::from_histogram(&hist[1]),
     ];
 
-    let mut out = Vec::with_capacity(tile.len() + 128);
+    let mut out = Vec::with_capacity(n_samples + 128);
     out.extend_from_slice(&[0xFF, 0xD8]);
     for (id, t) in tables.iter().enumerate() {
         let n = t.values.len();
@@ -102,9 +136,9 @@ pub(crate) fn encode_tile(tile: &[u16], tile_width: usize, tile_height: usize) -
 
     // Pass 2: entropy-code the differences in raster (interleaved MCU) order.
     let mut bits = BitWriter { out, acc: 0, n: 0 };
-    for (i, &d) in diffs.iter().enumerate() {
+    for (i, (&d, &s_u8)) in diffs.iter().zip(&cats).enumerate() {
         let t = &tables[i & 1];
-        let s = category(d);
+        let s = usize::from(s_u8);
         let (code, len) = t.codes[s];
         if s == 0 || s == 16 {
             bits.put(u32::from(code), u32::from(len));
@@ -208,13 +242,20 @@ impl Table {
         count[longest] -= 1;
 
         // Symbols by original code length, then by value (K.4); the reserved one is last.
-        let mut order: Vec<usize> = (0..CATEGORIES).filter(|&s| size[s] > 0).collect();
-        order.sort_by_key(|&s| (size[s], s));
+        let mut order = [0usize; CATEGORIES];
+        let mut order_len = 0usize;
+        for s in 0..CATEGORIES {
+            if size[s] > 0 {
+                order[order_len] = s;
+                order_len += 1;
+            }
+        }
+        order[..order_len].sort_by_key(|&s| (size[s], s));
         let mut bits = [0u8; 16];
         for (b, &c) in bits.iter_mut().zip(&count[1..=16]) {
             *b = c as u8;
         }
-        let values: Vec<u8> = order.iter().map(|&s| s as u8).collect();
+        let values: Vec<u8> = order[..order_len].iter().map(|&s| s as u8).collect();
         let mut codes = [(0u16, 0u8); CATEGORIES];
         let mut code = 0u32;
         let mut k = 0;
@@ -226,7 +267,7 @@ impl Table {
             }
             code <<= 1;
         }
-        debug_assert_eq!(k, order.len());
+        debug_assert_eq!(k, order_len);
         Self {
             bits,
             values,

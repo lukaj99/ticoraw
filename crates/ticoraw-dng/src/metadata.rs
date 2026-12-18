@@ -185,8 +185,20 @@ impl CarriedMetadata {
     /// [`Error::Decode`] when the container, an IFD reachable from IFD0, the EXIF IFD, the
     /// Interoperability IFD or the GPS IFD is malformed.
     pub fn from_nef(nef: &[u8]) -> Result<Self, Error> {
-        let c = container::parse_nef(nef)?;
-        let meta = container::parse_metadata(nef)?;
+        let parsed = container::parse_nef_full(nef)?;
+        Self::from_parsed_nef(&parsed)
+    }
+
+    /// Collects the carried metadata from a NEF already parsed by
+    /// [`ticoraw::container::parse_nef_full`], avoiding redundant container parsing.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Decode`] when the EXIF, Interoperability or GPS IFD is malformed.
+    pub fn from_parsed_nef(parsed: &container::ParsedNef<'_>) -> Result<Self, Error> {
+        let nef = parsed.nef;
+        let c = &parsed.container;
+        let meta = &parsed.metadata;
         let t = Tiff::parse(nef, 0)?;
         let ifd0 = t.ifd(t.first_ifd)?;
         let mut budget = MAX_CARRIED_FIELD_BYTES;
@@ -209,6 +221,7 @@ impl CarriedMetadata {
         };
         let maker_note = meta
             .maker_note
+            .clone()
             .filter(|r| r.len() <= MAX_CARRIED_MAKER_NOTE)
             .map(|r| CarriedMakerNote {
                 original_offset: u32::try_from(r.start).unwrap_or(u32::MAX),
@@ -240,6 +253,7 @@ impl CarriedMetadata {
             maker_note,
             xmp: meta
                 .xmp
+                .clone()
                 .filter(|r| r.len() <= MAX_CARRIED_XMP)
                 .map(|r| nef[r].to_vec()),
             preview,
