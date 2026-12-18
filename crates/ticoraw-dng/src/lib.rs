@@ -317,11 +317,7 @@ pub fn write(
     Ok(out)
 }
 
-fn build_tiff(
-    raw: &DecodedRaw,
-    carried: &CarriedMetadata,
-    opts: &Options,
-) -> Result<Tiff, Error> {
+fn build_tiff(raw: &DecodedRaw, carried: &CarriedMetadata, opts: &Options) -> Result<Tiff, Error> {
     let img = &raw.image;
     if img.width == 0
         || img.height == 0

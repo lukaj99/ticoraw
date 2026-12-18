@@ -340,7 +340,9 @@ fn convert_one(job: &Job, o: &Options) -> Result<Done, String> {
     let extra_xmp = job.sidecar.as_deref().map(read_sidecar).transpose()?;
 
     let bytes_in = nef.len() as u64;
-    let mtime = std::fs::metadata(&job.input).and_then(|m| m.modified()).ok();
+    let mtime = std::fs::metadata(&job.input)
+        .and_then(|m| m.modified())
+        .ok();
     let opts = ticoraw_dng::Options {
         compression: o.compression,
         preview: o.preview,

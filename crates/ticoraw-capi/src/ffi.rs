@@ -605,11 +605,13 @@ pub unsafe extern "C" fn tr_decode_ticoraw_into(
         let threads = if opts.is_null() {
             0
         } else {
-            // SAFETY: `opts` is non-null and readable for at least `struct_size` (caller contract).
-            let o = unsafe { opts.read() };
-            if (o.struct_size as usize) < DECODE_OPTIONS_V1_SIZE {
+            // SAFETY: `opts` is non-null and readable for at least `struct_size` (4 bytes).
+            let struct_size = unsafe { opts.cast::<u32>().read() } as usize;
+            if struct_size < DECODE_OPTIONS_V1_SIZE {
                 return Err(Failure::invalid("TrDecodeOptions::struct_size too small"));
             }
+            // SAFETY: `struct_size >= DECODE_OPTIONS_V1_SIZE`, so `TrDecodeOptions` is readable.
+            let o = unsafe { opts.read() };
             o.threads as usize
         };
         // SAFETY: `cs` is readable for `len` bytes (caller contract).

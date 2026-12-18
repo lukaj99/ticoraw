@@ -174,10 +174,7 @@ pub(crate) enum TiffWriteError {
 
 impl Tiff {
     /// Lays out and serialises the file into `out`.
-    pub(crate) fn write_to<W: std::io::Write>(
-        self,
-        out: &mut W,
-    ) -> Result<(), TiffWriteError> {
+    pub(crate) fn write_to<W: std::io::Write>(self, out: &mut W) -> Result<(), TiffWriteError> {
         let sorted: Vec<Vec<(u16, &Value)>> = self.ifds.iter().map(Ifd::sorted).collect();
         let mut at = 8usize;
         let mut ifd_at = Vec::with_capacity(sorted.len());
@@ -226,9 +223,12 @@ impl Tiff {
                 .map_err(TiffWriteError::Io)?;
             let mut blob_at = ifd_at[i] as usize + 2 + 12 * encoded.len() + 4;
             for (tag, (typ, count, bytes)) in &encoded {
-                out.write_all(&self.u16b(*tag)).map_err(TiffWriteError::Io)?;
-                out.write_all(&self.u16b(*typ)).map_err(TiffWriteError::Io)?;
-                out.write_all(&self.u32b(*count)).map_err(TiffWriteError::Io)?;
+                out.write_all(&self.u16b(*tag))
+                    .map_err(TiffWriteError::Io)?;
+                out.write_all(&self.u16b(*typ))
+                    .map_err(TiffWriteError::Io)?;
+                out.write_all(&self.u32b(*count))
+                    .map_err(TiffWriteError::Io)?;
                 if bytes.len() <= 4 {
                     let mut inline = [0u8; 4];
                     inline[..bytes.len()].copy_from_slice(bytes);

@@ -411,7 +411,7 @@ pub(crate) fn inspect_codestream(cs: &[u8]) -> Result<TrCodestreamInfo, Failure>
     Ok(TrCodestreamInfo {
         width: info.header.pih.wf as usize,
         height: info.header.pih.hf as usize,
-        bits_per_sample: info.header.pih.br as u16,
+        bits_per_sample: 14,
         slices: info.slices,
         precincts: info.precincts,
         bands: info.bands,

@@ -129,7 +129,14 @@ pub fn inverse_star_tetrix(planes: &mut [Vec<i32>; 4], w: usize, h: usize) {
             yp,
             w,
             h,
-            |y, x| -(sum4(d.at(y - 1, x), d.at(y - 1, x + 1), d.at(y, x), d.at(y, x + 1)) >> 3),
+            |y, x| {
+                -(sum4(
+                    d.at(y - 1, x),
+                    d.at(y - 1, x + 1),
+                    d.at(y, x),
+                    d.at(y, x + 1),
+                ) >> 3)
+            },
             |y, x| {
                 let prev = &dp[(y - 1) * w..y * w];
                 let cur = &dp[y * w..(y + 1) * w];
@@ -144,7 +151,14 @@ pub fn inverse_star_tetrix(planes: &mut [Vec<i32>; 4], w: usize, h: usize) {
             dp,
             w,
             h,
-            |y, x| sum4(g.at(y, x - 1), g.at(y, x), g.at(y + 1, x - 1), g.at(y + 1, x)) >> 2,
+            |y, x| {
+                sum4(
+                    g.at(y, x - 1),
+                    g.at(y, x),
+                    g.at(y + 1, x - 1),
+                    g.at(y + 1, x),
+                ) >> 2
+            },
             |y, x| {
                 let cur = &yp[y * w..(y + 1) * w];
                 let next = &yp[(y + 1) * w..(y + 2) * w];

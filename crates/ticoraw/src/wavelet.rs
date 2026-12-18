@@ -20,11 +20,7 @@ pub fn synthesize_1d(low: &[i32], high: &[i32], out: &mut [i32]) {
             out[2 * k] = update(low[k], high[k - 1], high[k]);
         }
         let kl = low.len() - 1;
-        out[2 * kl] = update(
-            low[kl],
-            high[kl - 1],
-            high[kl.min(hl - 1)],
-        );
+        out[2 * kl] = update(low[kl], high[kl - 1], high[kl.min(hl - 1)]);
         for k in 0..hl - 1 {
             out[2 * k + 1] = predict(high[k], out[2 * k], out[2 * k + 2]);
         }

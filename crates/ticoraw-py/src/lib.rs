@@ -103,7 +103,8 @@ fn dng_err(py: Python<'_>, e: &ticoraw_dng::Error) -> PyErr {
         ticoraw_dng::Error::InvalidImage(_)
         | ticoraw_dng::Error::InvalidMetadata(_)
         | ticoraw_dng::Error::TooLarge(_)
-        | ticoraw_dng::Error::Preview(_) => Dng::new_err(e.to_string()),
+        | ticoraw_dng::Error::Preview(_)
+        | ticoraw_dng::Error::Io(_) => Dng::new_err(e.to_string()),
     }
 }
 

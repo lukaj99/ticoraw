@@ -301,7 +301,9 @@ impl SliceWorkspace {
             has_top: false,
             sig_flags: (0..max_pkt).map(|_| Vec::new()).collect(),
             leftovers: vec![0usize; max_pkt],
-            coeffs: (0..max_pkt).map(|_| Vec::with_capacity(max_band_w)).collect(),
+            coeffs: (0..max_pkt)
+                .map(|_| Vec::with_capacity(max_band_w))
+                .collect(),
         }
     }
 }
@@ -434,7 +436,11 @@ fn decode_precinct(
                         gtli,
                         layout,
                         flags,
-                        if vertical { Some((ref_line, gtli)) } else { None },
+                        if vertical {
+                            Some((ref_line, gtli))
+                        } else {
+                            None
+                        },
                         dst,
                     )?;
                 } else {
