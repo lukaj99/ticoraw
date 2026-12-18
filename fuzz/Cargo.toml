@@ -3,7 +3,7 @@ name = "ticoraw-fuzz"
 version = "0.0.0"
 publish = false
 edition = "2024"
-# Same as the main crate, so the copied encoders stay identical to the test copies.
+# Same as the main crate, since fuzz shares crates/ticoraw/tests/common/.
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
 description = "cargo-fuzz targets for the ticoraw decoder"

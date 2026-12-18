@@ -22,7 +22,7 @@ Hangs and memory blow-ups are caught by libFuzzer's `-timeout` and `-rss_limit_m
 ```sh
 rustup toolchain install nightly --profile minimal
 cargo install cargo-fuzz
-# Seed corpora, built from the synthetic encoders in src/synth (no camera files needed):
+# Seed corpora, built from the synthetic encoders in crates/ticoraw/tests/common (no camera files needed):
 cargo run --release --manifest-path fuzz/Cargo.toml --example gen_seeds -- fuzz/corpus
 cargo +nightly fuzz run -a decode_nef -- -dict=fuzz/dict/nef.dict \
     -max_total_time=600 -timeout=10 -rss_limit_mb=2048
@@ -48,5 +48,4 @@ file in `artifacts-regressions/` through all public entry points):
   LONG8 `TileByteCounts` of `u64::MAX` overflowed the byte-count sum in
   `dng::decode_ljpeg_layout`; the sum now saturates.
 
-`src/synth` is a copy of the test support in `crates/ticoraw/tests/common/`; update it
-when those encoders change.
+`synth` includes the test support in `crates/ticoraw/tests/common/` directly via `#[path]`.

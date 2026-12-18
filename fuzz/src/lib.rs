@@ -4,6 +4,7 @@
 //! `-timeout` and `-rss_limit_mb` enforce the last two. The structure-aware targets build
 //! valid inputs with [`synth`] and also check that they decode to what was encoded.
 
+#[path = "../../crates/ticoraw/tests/common/mod.rs"]
 pub mod synth;
 
 use synth::encoder::{Encoded, FQ, LEVELS, NIKON_EXT};
