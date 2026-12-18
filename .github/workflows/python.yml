@@ -64,7 +64,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - uses: dtolnay/rust-toolchain@1.120
+      - uses: dtolnay/rust-toolchain@1.85
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/ticoraw-py
@@ -129,7 +129,7 @@ jobs:
       matrix:
         include:
           # abi3-py39: the oldest and the newest CPython load the same wheel.
-          - { wheel: linux-x86_64, runner: ubuntu-latest, python: "3.9" }
+          - { wheel: linux-x86_64, runner: ubuntu-24.04, python: "3.9" }
           - { wheel: linux-x86_64, runner: ubuntu-latest, python: "3.x" }
           - { wheel: linux-aarch64, runner: ubuntu-24.04-arm, python: "3.x" }
           - { wheel: macos-aarch64, runner: macos-latest, python: "3.x" }
