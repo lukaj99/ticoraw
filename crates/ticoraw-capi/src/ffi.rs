@@ -18,8 +18,9 @@ use std::ffi::{CStr, c_char};
 use std::ptr;
 
 use crate::{
-    DNG_OPTIONS_V1_SIZE, Failure, OptionRefs, TR_ABI_VERSION, TrBuffer, TrCrop, TrDngOptions,
-    TrRaw, TrSRational, TrStatus, TrURational, guard, guard_value,
+    DECODE_OPTIONS_V1_SIZE, DNG_OPTIONS_V1_SIZE, Failure, OptionRefs, TR_ABI_VERSION, TrBuffer,
+    TrCodestreamInfo, TrCrop, TrDecodeOptions, TrDngOptions, TrRaw, TrSRational, TrStatus,
+    TrURational, guard, guard_value,
 };
 
 /// The library version, for example `"0.1.0"`: a static NUL-terminated string.
@@ -520,4 +521,154 @@ pub unsafe extern "C" fn tr_buffer_free(buf: *mut TrBuffer) {
             drop(unsafe { Box::from_raw(buf) });
         }
     });
+}
+
+/// DNG `UniqueCameraModel` (for example `"Nikon Z 6 3"`): a NUL-terminated string owned by
+/// the handle. `NULL` for a `NULL` handle.
+///
+/// # Safety
+///
+/// `raw` must be `NULL` or a live handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tr_raw_unique_camera_model(raw: *const TrRaw) -> *const c_char {
+    // SAFETY: `raw` is `NULL` or a live handle (caller contract).
+    guard_value(ptr::null(), || match unsafe { raw_ref(raw) } {
+        Ok(r) => r.unique_camera_model.as_ptr(),
+        Err(_) => ptr::null(),
+    })
+}
+
+/// Nonzero when the frame was shot in Nikon's HLG tone mode; `0` otherwise or for `NULL`.
+///
+/// # Safety
+///
+/// `raw` must be `NULL` or a live handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tr_raw_is_hlg(raw: *const TrRaw) -> u32 {
+    // SAFETY: `raw` is `NULL` or a live handle (caller contract).
+    guard_value(0, || match unsafe { raw_ref(raw) } {
+        Ok(r) => u32::from(r.raw.is_hlg),
+        Err(_) => 0,
+    })
+}
+
+/// Inspects a bare TicoRAW codestream's main header (SOC..SLH) without a NEF container.
+///
+/// # Safety
+///
+/// `cs` must be readable for `len` bytes (`NULL` allowed when `len == 0`), and `out` must
+/// be writable for one `TrCodestreamInfo`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tr_inspect_codestream(
+    cs: *const u8,
+    len: usize,
+    out: *mut TrCodestreamInfo,
+) -> TrStatus {
+    guard(|| {
+        if out.is_null() {
+            return Err(Failure::null("out"));
+        }
+        // SAFETY: `cs` is readable for `len` bytes (caller contract).
+        let cs = unsafe { input(cs, len) }?;
+        let info = crate::inspect_codestream(cs)?;
+        // SAFETY: `out` is non-null and writable for one `TrCodestreamInfo` (caller contract).
+        unsafe { out.write(info) };
+        Ok(())
+    })
+}
+
+/// Decodes a bare TicoRAW codestream (SOC..EOC) directly into a caller-owned `out_pixels`
+/// buffer of `out_cap` `uint16_t` elements.
+///
+/// # Safety
+///
+/// `cs` must be readable for `len` bytes, `out_pixels` writable for `out_cap` `u16`s, `opts`
+/// `NULL` or readable for `opts->struct_size` bytes, and `out_width`/`out_height` `NULL` or
+/// writable for one `size_t`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tr_decode_ticoraw_into(
+    cs: *const u8,
+    len: usize,
+    out_pixels: *mut u16,
+    out_cap: usize,
+    opts: *const TrDecodeOptions,
+    out_width: *mut usize,
+    out_height: *mut usize,
+) -> TrStatus {
+    guard(|| {
+        if out_pixels.is_null() && out_cap > 0 {
+            return Err(Failure::null("out_pixels"));
+        }
+        if isize::try_from(out_cap.saturating_mul(size_of::<u16>())).is_err() {
+            return Err(Failure::invalid("out_cap exceeds PTRDIFF_MAX"));
+        }
+        let threads = if opts.is_null() {
+            0
+        } else {
+            // SAFETY: `opts` is non-null and readable for at least `struct_size` (4 bytes).
+            let struct_size = unsafe { opts.cast::<u32>().read() } as usize;
+            if struct_size < DECODE_OPTIONS_V1_SIZE {
+                return Err(Failure::invalid("TrDecodeOptions::struct_size too small"));
+            }
+            // SAFETY: `struct_size >= DECODE_OPTIONS_V1_SIZE`, so `TrDecodeOptions` is readable.
+            let o = unsafe { opts.read() };
+            o.threads as usize
+        };
+        // SAFETY: `cs` is readable for `len` bytes (caller contract).
+        let cs = unsafe { input(cs, len) }?;
+        let dst = if out_cap == 0 {
+            &mut [][..]
+        } else {
+            // SAFETY: `out_pixels` is non-null and writable for `out_cap` `u16`s (caller contract).
+            unsafe { std::slice::from_raw_parts_mut(out_pixels, out_cap) }
+        };
+        let (w, h) = crate::decode_ticoraw_into(cs, dst, threads)?;
+        if !out_width.is_null() {
+            // SAFETY: `out_width` is non-null and writable (caller contract).
+            unsafe { out_width.write(w) };
+        }
+        if !out_height.is_null() {
+            // SAFETY: `out_height` is non-null and writable (caller contract).
+            unsafe { out_height.write(h) };
+        }
+        Ok(())
+    })
+}
+
+/// Extracts or renders a standalone JPEG preview from a NEF into `*out`.
+///
+/// # Safety
+///
+/// `nef` must be readable for `len` bytes, `out` writable for one `*mut TrBuffer`, and
+/// `out_width`/`out_height`/`out_is_srgb` `NULL` or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tr_extract_preview(
+    nef: *const u8,
+    len: usize,
+    out: *mut *mut TrBuffer,
+    out_width: *mut usize,
+    out_height: *mut usize,
+    out_is_srgb: *mut u32,
+) -> TrStatus {
+    guard(|| {
+        // SAFETY: `out` is `NULL` or writable for one pointer (caller contract).
+        let out = unsafe { Out::new(out) }?;
+        // SAFETY: `nef` is readable for `len` bytes (caller contract).
+        let nef = unsafe { input(nef, len) }?;
+        let (buf, w, h, is_srgb) = crate::extract_preview(nef)?;
+        if !out_width.is_null() {
+            // SAFETY: `out_width` is non-null and writable (caller contract).
+            unsafe { out_width.write(w) };
+        }
+        if !out_height.is_null() {
+            // SAFETY: `out_height` is non-null and writable (caller contract).
+            unsafe { out_height.write(h) };
+        }
+        if !out_is_srgb.is_null() {
+            // SAFETY: `out_is_srgb` is non-null and writable (caller contract).
+            unsafe { out_is_srgb.write(u32::from(is_srgb)) };
+        }
+        out.set(buf);
+        Ok(())
+    })
 }

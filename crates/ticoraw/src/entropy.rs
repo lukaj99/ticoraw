@@ -249,8 +249,63 @@ impl Layout {
 #[derive(Debug, Clone)]
 struct BandState {
     gtli: i32,
-    /// GCLIs of every line of this band in the current precinct.
-    gclis: Vec<Vec<i32>>,
+    /// Stride (GCLIs per line) for this band.
+    gw: usize,
+    /// Flattened GCLIs of every line of this band in the current precinct (`lines * gw`).
+    gclis: Vec<i32>,
+}
+
+impl BandState {
+    fn line(&self, line: usize) -> &[i32] {
+        &self.gclis[line * self.gw..(line + 1) * self.gw]
+    }
+
+    fn line_mut(&mut self, line: usize) -> &mut [i32] {
+        &mut self.gclis[line * self.gw..(line + 1) * self.gw]
+    }
+}
+
+struct SliceWorkspace {
+    modes: Vec<u8>,
+    top: Vec<BandState>,
+    cur: Vec<BandState>,
+    has_top: bool,
+    sig_flags: Vec<Vec<bool>>,
+    leftovers: Vec<usize>,
+    coeffs: Vec<Vec<i32>>,
+}
+
+impl SliceWorkspace {
+    fn new(layout: &Layout) -> Self {
+        let nb = layout.bands.len();
+        let make_states = || {
+            layout
+                .bands
+                .iter()
+                .map(|b| {
+                    let gw = b.gcli_width(layout.ng);
+                    BandState {
+                        gtli: 0,
+                        gw,
+                        gclis: vec![0; b.lines * gw],
+                    }
+                })
+                .collect::<Vec<_>>()
+        };
+        let max_pkt = layout.packets.iter().map(Vec::len).max().unwrap_or(0);
+        let max_band_w = layout.bands.iter().map(|b| b.width).max().unwrap_or(0);
+        Self {
+            modes: vec![0u8; nb],
+            top: make_states(),
+            cur: make_states(),
+            has_top: false,
+            sig_flags: (0..max_pkt).map(|_| Vec::new()).collect(),
+            leftovers: vec![0usize; max_pkt],
+            coeffs: (0..max_pkt)
+                .map(|_| Vec::with_capacity(max_band_w))
+                .collect(),
+        }
+    }
 }
 
 /// Decodes every precinct of one slice into its rows of the component planes.
@@ -272,11 +327,12 @@ pub fn decode_slice(
         .precincts_per_slice
         .min(layout.precincts - first_precinct);
     let mut pos = 0;
-    let mut top: Option<Vec<BandState>> = None;
+    let mut ws = SliceWorkspace::new(layout);
     for p in 0..n_prec {
-        let (state, used) = decode_precinct(layout, &data[pos..], top.as_deref(), p, planes)?;
+        let used = decode_precinct(layout, &data[pos..], &mut ws, p, planes)?;
         pos += used;
-        top = Some(state);
+        std::mem::swap(&mut ws.top, &mut ws.cur);
+        ws.has_top = true;
     }
     Ok(pos)
 }
@@ -284,10 +340,10 @@ pub fn decode_slice(
 fn decode_precinct(
     layout: &Layout,
     data: &[u8],
-    top: Option<&[BandState]>,
+    ws: &mut SliceWorkspace,
     p: usize,
     planes: &mut [&mut [i32]],
-) -> Result<(Vec<BandState>, usize)> {
+) -> Result<usize> {
     let nb = layout.bands.len();
     let header_len = 5 + (2 * nb).div_ceil(8);
     if data.len() < header_len {
@@ -300,9 +356,8 @@ fn decode_precinct(
     let lprc = r.read(24)? as usize;
     let q = r.read(8)? as i32;
     let rf = r.read(8)? as i32;
-    let mut modes = Vec::with_capacity(nb);
-    for _ in 0..nb {
-        modes.push(r.read(2)? as u8);
+    for m in &mut ws.modes {
+        *m = r.read(2)? as u8;
     }
     let body = data
         .get(header_len..header_len + lprc)
@@ -311,27 +366,17 @@ fn decode_precinct(
             offset: header_len,
         })?;
 
-    let mut state: Vec<BandState> = layout
-        .bands
-        .iter()
-        .map(|b| {
-            let pump = i32::from(i32::from(b.priority) < rf);
-            let g = i32::from(b.gain) + pump;
-            let gtli = if q < g {
-                0
-            } else {
-                (q - g).min(TRUNCATION_MAX)
-            };
-            BandState {
-                gtli,
-                gclis: vec![Vec::new(); b.lines],
-            }
-        })
-        .collect();
+    for (b, st) in layout.bands.iter().zip(&mut ws.cur) {
+        let pump = i32::from(i32::from(b.priority) < rf);
+        let g = i32::from(b.gain) + pump;
+        st.gtli = if q < g {
+            0
+        } else {
+            (q - g).min(TRUNCATION_MAX)
+        };
+    }
 
     let mut r = BitReader::new(body);
-    let mut sig = Vec::new();
-    let mut coeffs = Vec::new();
     for packet in &layout.packets {
         // TicoRAW always writes long 7-byte packet headers: Dr 1, Ldat 20, Lcnt 20, Lsgn 15.
         let ph = r.read(8)? as u64;
@@ -343,16 +388,18 @@ fn decode_precinct(
         let lsgn = (hdr & 0x7FFF) as usize;
 
         // Significance sub-packet.
-        let mut sig_flags: Vec<Vec<bool>> = vec![Vec::new(); packet.len()];
-        if !raw {
+        if raw {
+            for s in &mut ws.sig_flags[..packet.len()] {
+                s.clear();
+            }
+        } else {
             for (i, &(b, _)) in packet.iter().enumerate() {
-                if modes[b] & D_SIGNIFICANCE != 0 {
+                ws.sig_flags[i].clear();
+                if ws.modes[b] & D_SIGNIFICANCE != 0 {
                     let n = layout.bands[b].gcli_width(layout.ng).div_ceil(layout.ss);
-                    sig.clear();
                     for _ in 0..n {
-                        sig.push(r.bit()?);
+                        ws.sig_flags[i].push(r.bit()?);
                     }
-                    sig_flags[i].clone_from(&sig);
                 }
             }
             r.align();
@@ -362,68 +409,81 @@ fn decode_precinct(
         let start = r.byte_pos();
         for (i, &(b, line)) in packet.iter().enumerate() {
             let band = &layout.bands[b];
-            let gw = band.gcli_width(layout.ng);
-            let gtli = state[b].gtli;
-            let gclis = if raw {
-                (0..gw)
-                    .map(|_| Ok(r.read(layout.br)? as i32))
-                    .collect::<Result<Vec<_>>>()?
+            let gw = ws.cur[b].gw;
+            let gtli = ws.cur[b].gtli;
+            if raw {
+                let dst = ws.cur[b].line_mut(line);
+                for v in dst.iter_mut().take(gw) {
+                    *v = r.read(layout.br)? as i32;
+                }
             } else {
                 // Reference line: previous line of this precinct, else last line of the
                 // previous precinct in the slice; none at a slice start (zero prediction).
-                let reference = if line > 0 {
-                    Some((&state[b].gclis[line - 1][..], gtli))
-                } else {
-                    top.map(|t| (&t[b].gclis[band.lines - 1][..], t[b].gtli))
-                };
-                let vertical = modes[b] & D_VERTICAL != 0;
-                let flags = if modes[b] & D_SIGNIFICANCE != 0 {
-                    Some(&sig_flags[i][..])
+                let vertical = ws.modes[b] & D_VERTICAL != 0;
+                let flags = if ws.modes[b] & D_SIGNIFICANCE != 0 {
+                    Some(&ws.sig_flags[i][..])
                 } else {
                     None
                 };
-                decode_gclis(
-                    &mut r,
-                    gw,
-                    gtli,
-                    layout,
-                    flags,
-                    if vertical { reference } else { None },
-                )?
-            };
-            state[b].gclis[line] = gclis;
+                if line > 0 {
+                    // Split within `ws.cur[b].gclis` to satisfy the borrow checker.
+                    let (prev_slice, cur_slice) = ws.cur[b].gclis.split_at_mut(line * gw);
+                    let ref_line = &prev_slice[(line - 1) * gw..line * gw];
+                    let dst = &mut cur_slice[..gw];
+                    decode_gclis(
+                        &mut r,
+                        gw,
+                        gtli,
+                        layout,
+                        flags,
+                        if vertical {
+                            Some((ref_line, gtli))
+                        } else {
+                            None
+                        },
+                        dst,
+                    )?;
+                } else {
+                    let reference = if vertical && ws.has_top {
+                        Some((ws.top[b].line(band.lines - 1), ws.top[b].gtli))
+                    } else {
+                        None
+                    };
+                    let dst = ws.cur[b].line_mut(0);
+                    decode_gclis(&mut r, gw, gtli, layout, flags, reference, dst)?;
+                }
+            }
         }
         r.align();
         skip_to(&mut r, start, lcnt, "GCLI")?;
 
         // Data sub-packet: magnitudes, dequantised in place.
         let start = r.byte_pos();
-        let mut leftovers = vec![0usize; packet.len()];
-        coeffs.clear();
         for (i, &(b, line)) in packet.iter().enumerate() {
             let band = &layout.bands[b];
-            let gtli = state[b].gtli;
-            let mut out = vec![0i32; band.width];
-            leftovers[i] = decode_data(&mut r, &state[b].gclis[line], gtli, layout, &mut out)?;
-            coeffs.push(out);
+            let gtli = ws.cur[b].gtli;
+            let out = &mut ws.coeffs[i];
+            out.clear();
+            out.resize(band.width, 0);
+            ws.leftovers[i] = decode_data(&mut r, ws.cur[b].line(line), gtli, layout, out)?;
         }
         r.align();
         skip_to(&mut r, start, ldat, "data")?;
 
         // Sign sub-packet (Fs = 1).
         let start = r.byte_pos();
-        for (i, out) in coeffs.iter_mut().enumerate() {
+        for (i, out) in ws.coeffs[..packet.len()].iter_mut().enumerate() {
             for v in out.iter_mut().filter(|v| **v != 0) {
                 if r.bit()? {
                     *v = -*v;
                 }
             }
-            r.skip(leftovers[i])?;
+            r.skip(ws.leftovers[i])?;
         }
         r.align();
         skip_to(&mut r, start, lsgn, "sign")?;
 
-        for (&(b, line), out) in packet.iter().zip(&coeffs) {
+        for (&(b, line), out) in packet.iter().zip(&ws.coeffs[..packet.len()]) {
             let band = &layout.bands[b];
             let row = 2 * p + band.row + line;
             let plane = &mut planes[band.component];
@@ -433,7 +493,7 @@ fn decode_precinct(
             }
         }
     }
-    Ok((state, header_len + lprc))
+    Ok(header_len + lprc)
 }
 
 fn skip_to(r: &mut BitReader<'_>, start: usize, len: usize, what: &str) -> Result<()> {
@@ -446,7 +506,7 @@ fn skip_to(r: &mut BitReader<'_>, start: usize, len: usize, what: &str) -> Resul
     r.skip((len - used) * 8)
 }
 
-/// Decodes one band line of GCLIs (non-raw mode).
+/// Decodes one band line of GCLIs (non-raw mode) into `out` (`out.len() >= gw`).
 fn decode_gclis(
     r: &mut BitReader<'_>,
     gw: usize,
@@ -454,9 +514,9 @@ fn decode_gclis(
     layout: &Layout,
     significance: Option<&[bool]>,
     reference: Option<(&[i32], i32)>,
-) -> Result<Vec<i32>> {
-    let mut out = Vec::with_capacity(gw);
-    for g in 0..gw {
+    out: &mut [i32],
+) -> Result<()> {
+    for (g, slot) in out.iter_mut().enumerate().take(gw) {
         let insignificant = significance.is_some_and(|s| s[g / layout.ss]);
         let v = match reference {
             None => {
@@ -485,9 +545,9 @@ fn decode_gclis(
                 }
             }
         };
-        out.push(v);
+        *slot = v;
     }
-    Ok(out)
+    Ok(())
 }
 
 /// Decodes one band line of bit-plane data into dequantised magnitudes; returns the number

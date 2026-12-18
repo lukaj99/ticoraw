@@ -103,7 +103,8 @@ fn dng_err(py: Python<'_>, e: &ticoraw_dng::Error) -> PyErr {
         ticoraw_dng::Error::InvalidImage(_)
         | ticoraw_dng::Error::InvalidMetadata(_)
         | ticoraw_dng::Error::TooLarge(_)
-        | ticoraw_dng::Error::Preview(_) => Dng::new_err(e.to_string()),
+        | ticoraw_dng::Error::Preview(_)
+        | ticoraw_dng::Error::Io(_) => Dng::new_err(e.to_string()),
     }
 }
 
@@ -229,6 +230,8 @@ struct RawImage {
     /// Exposure (EV) a raw processor should add, as in DNG `BaselineExposure`, or `None`.
     #[pyo3(get)]
     baseline_exposure: Option<f64>,
+    #[pyo3(get)]
+    is_hlg: bool,
 }
 
 #[pymethods]
@@ -257,6 +260,7 @@ impl RawImage {
             orientation,
             crop,
             baseline_exposure,
+            is_hlg,
         } = raw;
         let (width, height) = (image.width, image.height);
         let mosaic = Array2::from_shape_vec((height, width), image.pixels).map_err(|e| {
@@ -291,6 +295,7 @@ impl RawImage {
             orientation,
             crop: crop.map(|c| (c.x, c.y, c.width, c.height)),
             baseline_exposure: baseline_exposure.and_then(|(n, d)| ratio(n, d)),
+            is_hlg,
         })
     }
 }

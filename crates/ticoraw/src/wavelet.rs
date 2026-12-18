@@ -13,6 +13,26 @@ pub fn synthesize_1d(low: &[i32], high: &[i32], out: &mut [i32]) {
         out[0] = low[0];
         return;
     }
+    if n >= 4 {
+        let hl = high.len();
+        out[0] = update(low[0], high[0], high[0]);
+        for k in 1..low.len() - 1 {
+            out[2 * k] = update(low[k], high[k - 1], high[k]);
+        }
+        let kl = low.len() - 1;
+        out[2 * kl] = update(low[kl], high[kl - 1], high[kl.min(hl - 1)]);
+        for k in 0..hl - 1 {
+            out[2 * k + 1] = predict(high[k], out[2 * k], out[2 * k + 2]);
+        }
+        let kh = hl - 1;
+        let right = if 2 * kh + 2 < n {
+            out[2 * kh + 2]
+        } else {
+            out[2 * kh]
+        };
+        out[2 * kh + 1] = predict(high[kh], out[2 * kh], right);
+        return;
+    }
     let h = |k: isize| -> i32 {
         // H[-1] = H[0]; H[len] = H[len - 1] (symmetric extension around the even samples)
         let k = k.clamp(0, high.len() as isize - 1);
@@ -46,13 +66,29 @@ fn predict(h: i32, a: i32, b: i32) -> i32 {
 /// (`levels` horizontal levels). `scratch` must be at least `row.len()` long.
 pub fn synthesize_row(row: &mut [i32], levels: u8, scratch: &mut Vec<i32>) {
     let w = row.len();
+    scratch.resize(w, 0);
+    if levels <= 8 {
+        let mut widths = [0usize; 9];
+        widths[0] = w;
+        for i in 0..levels as usize {
+            let last = widths[i];
+            widths[i + 1] = last - last / 2;
+        }
+        for lvl in (0..levels as usize).rev() {
+            let n = widths[lvl];
+            let nl = widths[lvl + 1];
+            let out = &mut scratch[..n];
+            synthesize_1d(&row[..nl], &row[nl..n], out);
+            row[..n].copy_from_slice(out);
+        }
+        return;
+    }
     let mut widths = Vec::with_capacity(levels as usize + 1);
     widths.push(w);
     for _ in 0..levels {
         let last = *widths.last().unwrap_or(&w);
         widths.push(last - last / 2);
     }
-    scratch.resize(w, 0);
     for lvl in (0..levels as usize).rev() {
         let n = widths[lvl];
         let nl = widths[lvl + 1];

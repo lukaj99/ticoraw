@@ -164,9 +164,17 @@ impl Tiff {
             Value::Ifds(v) | Value::Chunks(v) => 4 * v.len(),
         }
     }
+}
 
-    /// Lays out and serialises the file.
-    pub(crate) fn finish(self) -> Result<Vec<u8>, TooLarge> {
+/// Error from [`Tiff::write_to`].
+pub(crate) enum TiffWriteError {
+    TooLarge,
+    Io(std::io::Error),
+}
+
+impl Tiff {
+    /// Lays out and serialises the file into `out`.
+    pub(crate) fn write_to<W: std::io::Write>(self, out: &mut W) -> Result<(), TiffWriteError> {
         let sorted: Vec<Vec<(u16, &Value)>> = self.ifds.iter().map(Ifd::sorted).collect();
         let mut at = 8usize;
         let mut ifd_at = Vec::with_capacity(sorted.len());
@@ -192,50 +200,72 @@ impl Tiff {
                 .collect()
         };
         if u32::try_from(total).is_err() || sorted.iter().any(|e| e.len() > usize::from(u16::MAX)) {
-            return Err(TooLarge);
+            return Err(TiffWriteError::TooLarge);
         }
-        let (ifd_at, chunk_at) = (to32(&ifd_at)?, to32(&chunk_at)?);
+        let (ifd_at, chunk_at) = (
+            to32(&ifd_at).map_err(|_| TiffWriteError::TooLarge)?,
+            to32(&chunk_at).map_err(|_| TiffWriteError::TooLarge)?,
+        );
 
-        let mut out = Vec::with_capacity(total);
-        out.extend_from_slice(match self.order {
+        out.write_all(match self.order {
             ByteOrder::Little => b"II*\0",
             ByteOrder::Big => b"MM\0*",
-        });
-        out.extend_from_slice(&self.u32b(if sorted.is_empty() { 0 } else { 8 }));
+        })
+        .map_err(TiffWriteError::Io)?;
+        out.write_all(&self.u32b(if sorted.is_empty() { 0 } else { 8 }))
+            .map_err(TiffWriteError::Io)?;
         for (i, entries) in sorted.iter().enumerate() {
-            debug_assert_eq!(out.len(), ifd_at[i] as usize);
             let encoded: Vec<_> = entries
                 .iter()
                 .map(|&(tag, v)| (tag, self.encode(v, &ifd_at, &chunk_at)))
                 .collect();
-            out.extend_from_slice(&self.u16b(encoded.len() as u16));
+            out.write_all(&self.u16b(encoded.len() as u16))
+                .map_err(TiffWriteError::Io)?;
             let mut blob_at = ifd_at[i] as usize + 2 + 12 * encoded.len() + 4;
             for (tag, (typ, count, bytes)) in &encoded {
-                out.extend_from_slice(&self.u16b(*tag));
-                out.extend_from_slice(&self.u16b(*typ));
-                out.extend_from_slice(&self.u32b(*count));
+                out.write_all(&self.u16b(*tag))
+                    .map_err(TiffWriteError::Io)?;
+                out.write_all(&self.u16b(*typ))
+                    .map_err(TiffWriteError::Io)?;
+                out.write_all(&self.u32b(*count))
+                    .map_err(TiffWriteError::Io)?;
                 if bytes.len() <= 4 {
                     let mut inline = [0u8; 4];
                     inline[..bytes.len()].copy_from_slice(bytes);
-                    out.extend_from_slice(&inline);
+                    out.write_all(&inline).map_err(TiffWriteError::Io)?;
                 } else {
-                    out.extend_from_slice(&self.u32b(blob_at as u32));
+                    out.write_all(&self.u32b(blob_at as u32))
+                        .map_err(TiffWriteError::Io)?;
                     blob_at += bytes.len().next_multiple_of(2);
                 }
             }
-            out.extend_from_slice(&[0; 4]); // no next IFD: every IFD hangs off IFD0
+            out.write_all(&[0; 4]).map_err(TiffWriteError::Io)?;
             for (_, (_, _, bytes)) in &encoded {
                 if bytes.len() > 4 {
-                    out.extend_from_slice(bytes);
-                    out.resize(out.len().next_multiple_of(2), 0);
+                    out.write_all(bytes).map_err(TiffWriteError::Io)?;
+                    if bytes.len() % 2 != 0 {
+                        out.write_all(&[0]).map_err(TiffWriteError::Io)?;
+                    }
                 }
             }
         }
         for c in &self.chunks {
-            out.extend_from_slice(c);
-            out.resize(out.len().next_multiple_of(2), 0);
+            out.write_all(c).map_err(TiffWriteError::Io)?;
+            if c.len() % 2 != 0 {
+                out.write_all(&[0]).map_err(TiffWriteError::Io)?;
+            }
         }
-        debug_assert_eq!(out.len(), total);
+        Ok(())
+    }
+
+    /// Lays out and serialises the file into a `Vec<u8>`.
+    #[cfg(test)]
+    pub(crate) fn finish(self) -> Result<Vec<u8>, TooLarge> {
+        let mut out = Vec::new();
+        self.write_to(&mut out).map_err(|e| match e {
+            TiffWriteError::TooLarge => TooLarge,
+            TiffWriteError::Io(_) => unreachable!("Vec::write_all never fails"),
+        })?;
         Ok(out)
     }
 }

@@ -19,7 +19,7 @@
 
 // Version of the C ABI described by `ticoraw.h`. It increases whenever a function, status,
 // constant or struct field is added; nothing is ever removed or changed.
-#define TR_ABI_VERSION 1
+#define TR_ABI_VERSION 2
 
 // Result of every fallible `tr_*` function. `TR_STATUS_OK` is 0; every other value is a
 // failure whose message `tr_last_error_message()` returns.
@@ -62,6 +62,8 @@ enum TrStatus
   TR_STATUS_TOO_LARGE = 22,
   // The preview JPEG encoder failed (`ticoraw_dng::Error::Preview`).
   TR_STATUS_PREVIEW = 23,
+  // Writing to an output sink failed (`ticoraw_dng::Error::Io`).
+  TR_STATUS_IO = 24,
   // A bug in the library: a Rust panic was caught at the C boundary. The message says
   // where; please report it.
   TR_STATUS_PANIC = 100,
@@ -181,6 +183,33 @@ typedef struct TrDngOptions {
   // Length of `extra_xmp` in bytes.
   size_t extra_xmp_len;
 } TrDngOptions;
+
+// Summary of a bare TicoRAW codestream's main header (`tr_inspect_codestream()`).
+typedef struct TrCodestreamInfo {
+  // Frame width in photosites (`Wf`).
+  size_t width;
+  // Frame height in photosites (`Hf`).
+  size_t height;
+  // Bits per sample (`Br` / `14` on Nikon HE/HE\*).
+  uint16_t bits_per_sample;
+  // Number of slices (`0` when `supported == 0`).
+  size_t slices;
+  // Number of precinct rows (`0` when `supported == 0`).
+  size_t precincts;
+  // Number of wavelet bands.
+  size_t bands;
+  // Nonzero when the codestream is within the supported profile.
+  uint32_t supported;
+} TrCodestreamInfo;
+
+// Options for `tr_decode_ticoraw_into()`. A zero-initialised struct with `struct_size` set
+// gives the defaults, as does passing `NULL`.
+typedef struct TrDecodeOptions {
+  // `sizeof(TrDecodeOptions)` as the caller was compiled.
+  uint32_t struct_size;
+  // Worker threads (`0` = default all cores, `1` = sequential).
+  uint32_t threads;
+} TrDecodeOptions;
 
 #ifdef __cplusplus
 extern "C" {
@@ -368,6 +397,58 @@ size_t tr_buffer_len(const struct TrBuffer *buf);
 //
 // `buf` must be `NULL` or a live buffer, which must not be used afterwards.
 void tr_buffer_free(struct TrBuffer *buf);
+
+// DNG `UniqueCameraModel` (for example `"Nikon Z 6 3"`): a NUL-terminated string owned by
+// the handle. `NULL` for a `NULL` handle.
+//
+// # Safety
+//
+// `raw` must be `NULL` or a live handle.
+const char *tr_raw_unique_camera_model(const struct TrRaw *raw);
+
+// Nonzero when the frame was shot in Nikon's HLG tone mode; `0` otherwise or for `NULL`.
+//
+// # Safety
+//
+// `raw` must be `NULL` or a live handle.
+uint32_t tr_raw_is_hlg(const struct TrRaw *raw);
+
+// Inspects a bare TicoRAW codestream's main header (SOC..SLH) without a NEF container.
+//
+// # Safety
+//
+// `cs` must be readable for `len` bytes (`NULL` allowed when `len == 0`), and `out` must
+// be writable for one `TrCodestreamInfo`.
+TrStatus tr_inspect_codestream(const uint8_t *cs, size_t len, struct TrCodestreamInfo *out);
+
+// Decodes a bare TicoRAW codestream (SOC..EOC) directly into a caller-owned `out_pixels`
+// buffer of `out_cap` `uint16_t` elements.
+//
+// # Safety
+//
+// `cs` must be readable for `len` bytes, `out_pixels` writable for `out_cap` `u16`s, `opts`
+// `NULL` or readable for `opts->struct_size` bytes, and `out_width`/`out_height` `NULL` or
+// writable for one `size_t`.
+TrStatus tr_decode_ticoraw_into(const uint8_t *cs,
+                                size_t len,
+                                uint16_t *out_pixels,
+                                size_t out_cap,
+                                const struct TrDecodeOptions *opts,
+                                size_t *out_width,
+                                size_t *out_height);
+
+// Extracts or renders a standalone JPEG preview from a NEF into `*out`.
+//
+// # Safety
+//
+// `nef` must be readable for `len` bytes, `out` writable for one `*mut TrBuffer`, and
+// `out_width`/`out_height`/`out_is_srgb` `NULL` or writable.
+TrStatus tr_extract_preview(const uint8_t *nef,
+                            size_t len,
+                            struct TrBuffer **out,
+                            size_t *out_width,
+                            size_t *out_height,
+                            uint32_t *out_is_srgb);
 
 #ifdef __cplusplus
 }  // extern "C"

@@ -141,6 +141,8 @@ pub enum Error {
     TooLarge(String),
     /// The preview JPEG encoder failed.
     Preview(String),
+    /// Writing the DNG to an output sink failed.
+    Io(String),
 }
 
 impl fmt::Display for Error {
@@ -151,6 +153,7 @@ impl fmt::Display for Error {
             Self::InvalidMetadata(m) => write!(f, "invalid carried metadata: {m}"),
             Self::TooLarge(m) => write!(f, "too large: {m}"),
             Self::Preview(m) => write!(f, "preview: {m}"),
+            Self::Io(m) => write!(f, "I/O error: {m}"),
         }
     }
 }
@@ -170,6 +173,23 @@ impl From<TicoError> for Error {
     }
 }
 
+/// Output and diagnostics from [`convert_with_report`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConvertReport {
+    /// Complete DNG file bytes.
+    pub dng: Vec<u8>,
+    /// Mosaic width in photosites.
+    pub width: usize,
+    /// Mosaic height in photosites.
+    pub height: usize,
+    /// TIFF `Make` of IFD0.
+    pub make: String,
+    /// TIFF `Model` of IFD0.
+    pub model: String,
+    /// `true` when `model` matched a built-in D65 colour profile.
+    pub has_color_profile: bool,
+}
+
 /// Decodes a HE/HE\* NEF and writes it as a complete DNG; see the [crate docs](crate).
 ///
 /// # Errors
@@ -177,9 +197,99 @@ impl From<TicoError> for Error {
 /// [`Error::Decode`] with any error of [`ticoraw::decode_nef`] or
 /// [`CarriedMetadata::from_nef`], and the errors of [`write()`].
 pub fn convert(nef: &[u8], opts: &Options) -> Result<Vec<u8>, Error> {
-    let raw = ticoraw::decode_nef(nef)?;
-    let carried = CarriedMetadata::from_nef(nef)?;
-    write(&raw, &carried, opts)
+    convert_with_report(nef, opts).map(|r| r.dng)
+}
+
+/// Decodes a HE/HE\* NEF, parses its carried metadata in one pass, and writes a complete
+/// DNG along with conversion diagnostics.
+///
+/// # Errors
+///
+/// Same as [`convert`].
+pub fn convert_with_report(nef: &[u8], opts: &Options) -> Result<ConvertReport, Error> {
+    let parsed = ticoraw::container::parse_nef_full(nef)?;
+    let raw = ticoraw::decode_parsed_nef(&parsed)?;
+    let carried = CarriedMetadata::from_parsed_nef(&parsed)?;
+    let dng = write(&raw, &carried, opts)?;
+    Ok(ConvertReport {
+        dng,
+        width: raw.image.width,
+        height: raw.image.height,
+        make: raw.make,
+        model: raw.model,
+        has_color_profile: raw.color.color_matrix.is_some(),
+    })
+}
+
+/// A standalone JPEG preview extracted or rendered from a NEF.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtractedPreview {
+    /// Baseline/extended JPEG bytes.
+    pub jpeg: Vec<u8>,
+    /// Preview width in pixels.
+    pub width: usize,
+    /// Preview height in pixels.
+    pub height: usize,
+    /// Colour space of the JPEG.
+    pub color_space: PreviewColorSpace,
+    /// `true` when copied from the NEF's embedded JPEG without decoding raw pixels.
+    pub from_camera: bool,
+}
+
+/// Extracts a usable JPEG preview from a NEF without building a DNG.
+///
+/// For SDR NEFs with an embedded JPEG preview (`>= 1024` px long side), this returns the
+/// camera's JPEG directly without decoding the TicoRAW pixels. For HLG NEFs (whose embedded
+/// previews are HEVC) or NEFs without a usable JPEG, it decodes the raw mosaic and renders
+/// a half-size sRGB JPEG.
+///
+/// # Errors
+///
+/// [`Error::Decode`], [`Error::TooLarge`], or [`Error::Preview`].
+pub fn extract_preview(nef: &[u8]) -> Result<ExtractedPreview, Error> {
+    let parsed = ticoraw::container::parse_nef_full(nef)?;
+    let carried = CarriedMetadata::from_parsed_nef(&parsed)?;
+    if let Some(p) = carried.preview {
+        if let Some(info) = jpeg_info(&p.jpeg) {
+            return Ok(ExtractedPreview {
+                jpeg: p.jpeg,
+                width: info.width,
+                height: info.height,
+                color_space: p.color_space,
+                from_camera: true,
+            });
+        }
+    }
+    let raw = ticoraw::decode_parsed_nef(&parsed)?;
+    let rendered = render::half_size(&raw);
+    let (jpeg, info) = encode_rgb_jpeg(&rendered)?;
+    Ok(ExtractedPreview {
+        jpeg,
+        width: info.width,
+        height: info.height,
+        color_space: PreviewColorSpace::Srgb,
+        from_camera: false,
+    })
+}
+
+/// Writes `raw` and `carried` as a DNG in `carried.byte_order` into `out`.
+///
+/// # Errors
+///
+/// Same as [`write()`], plus [`Error::Io`] if writing to `out` fails.
+pub fn write_to<W: std::io::Write>(
+    raw: &DecodedRaw,
+    carried: &CarriedMetadata,
+    opts: &Options,
+    out: &mut W,
+) -> Result<(), Error> {
+    let tiff = build_tiff(raw, carried, opts)?;
+    tiff.write_to(out).map_err(|e| match e {
+        tiff_out::TiffWriteError::TooLarge => {
+            Error::TooLarge("DNG exceeds the 4 GiB classic-TIFF limit".into())
+        }
+        tiff_out::TiffWriteError::Io(err) => Error::Io(err.to_string()),
+    })
 }
 
 /// Writes `raw` and `carried` as a DNG in `carried.byte_order`.
@@ -202,6 +312,12 @@ pub fn write(
     carried: &CarriedMetadata,
     opts: &Options,
 ) -> Result<Vec<u8>, Error> {
+    let mut out = Vec::new();
+    write_to(raw, carried, opts, &mut out)?;
+    Ok(out)
+}
+
+fn build_tiff(raw: &DecodedRaw, carried: &CarriedMetadata, opts: &Options) -> Result<Tiff, Error> {
     let img = &raw.image;
     if img.width == 0
         || img.height == 0
@@ -245,14 +361,31 @@ pub fn write(
     let order = carried.byte_order;
     let mut tiff = Tiff::new(order);
 
-    // Rendering (needed for the thumbnail, and for the preview without a camera JPEG).
-    let rendered = render::half_size(raw);
-    let thumb = render::downscale(&rendered, THUMBNAIL_SIZE);
-    let preview = match opts.preview {
-        Preview::None => None,
-        Preview::Auto => Some(choose_preview(carried, &rendered)?),
+    // Only render the full half-size image when we actually need it for SubIFD 1;
+    // otherwise stride directly to the 256 px thumbnail.
+    let need_rendered_preview = opts.preview == Preview::Auto
+        && carried
+            .preview
+            .as_ref()
+            .and_then(|p| jpeg_info(&p.jpeg))
+            .is_none();
+    let (thumb, preview) = if need_rendered_preview {
+        let rendered = render::half_size(raw);
+        let thumb = render::downscale(&rendered, THUMBNAIL_SIZE);
+        let (jpeg, info) = encode_rgb_jpeg(&rendered)?;
+        (thumb, Some((jpeg, info, PreviewColorSpace::Srgb)))
+    } else {
+        let thumb = render::thumbnail(raw, THUMBNAIL_SIZE);
+        let preview = match opts.preview {
+            Preview::None => None,
+            Preview::Auto => {
+                let p = carried.preview.as_ref().expect("checked above");
+                let info = jpeg_info(&p.jpeg).expect("checked above");
+                Some((p.jpeg.clone(), info, p.color_space))
+            }
+        };
+        (thumb, preview)
     };
-    drop(rendered);
 
     let thumb_chunk = tiff.add_chunk(thumb.data);
     let preview_chunk = preview.map(|(jpeg, info, cs)| (tiff.add_chunk(jpeg), info, cs));
@@ -426,7 +559,7 @@ pub fn write(
         ifd0.set(0x8825, Value::Ifds(vec![tiff.add_ifd(gps)]));
     }
     tiff.ifds[ifd0_id] = ifd0;
-    tiff.finish().map_err(|_| too_large())
+    Ok(tiff)
 }
 
 /// Bytes per value of the classic TIFF field types 1..=12.
@@ -485,16 +618,8 @@ fn wrap_maker_note(mn: &CarriedMakerNote, order: ByteOrder) -> Option<Vec<u8>> {
     Some(b)
 }
 
-/// The camera JPEG when it is usable, otherwise the rendering encoded as JPEG.
-fn choose_preview(
-    carried: &CarriedMetadata,
-    rendered: &Rgb8,
-) -> Result<(Vec<u8>, metadata::JpegInfo, PreviewColorSpace), Error> {
-    if let Some(p) = &carried.preview {
-        if let Some(info) = jpeg_info(&p.jpeg) {
-            return Ok((p.jpeg.clone(), info, p.color_space));
-        }
-    }
+/// Encodes an `Rgb8` buffer as baseline JPEG at `PREVIEW_QUALITY`.
+fn encode_rgb_jpeg(rendered: &Rgb8) -> Result<(Vec<u8>, metadata::JpegInfo), Error> {
     let dim =
         |n: usize| u16::try_from(n).map_err(|_| Error::TooLarge(format!("{n}-pixel preview side")));
     let (w, h) = (dim(rendered.width)?, dim(rendered.height)?);
@@ -505,7 +630,7 @@ fn choose_preview(
         .map_err(|e| Error::Preview(e.to_string()))?;
     let info = jpeg_info(&jpeg)
         .ok_or_else(|| Error::Preview("encoder output has no readable SOF".into()))?;
-    Ok((jpeg, info, PreviewColorSpace::Srgb))
+    Ok((jpeg, info))
 }
 
 fn preview_ifd(
@@ -560,8 +685,7 @@ fn encode_tiles(raw: &DecodedRaw) -> Vec<Vec<u8>> {
     let across = img.width.div_ceil(ljpeg::TILE);
     let down = img.height.div_ceil(ljpeg::TILE);
     par_map(across * down, |i| {
-        let tile = ljpeg::extract_tile(&img.pixels, img.width, img.height, i % across, i / across);
-        ljpeg::encode_tile(&tile, ljpeg::TILE, ljpeg::TILE)
+        ljpeg::encode_tile_strided(&img.pixels, img.width, img.height, i % across, i / across)
     })
 }
 
@@ -610,6 +734,7 @@ mod tests {
     fn sample_raw(w: usize, h: usize) -> DecodedRaw {
         let mut seed = 7u64;
         DecodedRaw {
+            is_hlg: false,
             make: "NIKON CORPORATION".into(),
             model: "NIKON Z6_3".into(),
             image: CfaImage {

@@ -98,18 +98,22 @@ fn camera_to_srgb(raw: &DecodedRaw) -> Mat3 {
     m.map(|row| row.map(|v| v * gain))
 }
 
-fn srgb_lut() -> Vec<u8> {
-    (0..LUT_SIZE)
-        .map(|i| {
+static SRGB_LUT: std::sync::OnceLock<[u8; LUT_SIZE]> = std::sync::OnceLock::new();
+
+fn srgb_lut() -> &'static [u8; LUT_SIZE] {
+    SRGB_LUT.get_or_init(|| {
+        let mut lut = [0u8; LUT_SIZE];
+        for (i, slot) in lut.iter_mut().enumerate() {
             let l = i as f64 / (LUT_SIZE - 1) as f64;
             let v = if l <= 0.003_130_8 {
                 12.92 * l
             } else {
                 1.055 * l.powf(1.0 / 2.4) - 0.055
             };
-            (v * 255.0 + 0.5) as u8
-        })
-        .collect()
+            *slot = (v * 255.0 + 0.5) as u8;
+        }
+        lut
+    })
 }
 
 /// Renders the default crop (the whole mosaic without one) at half resolution.
@@ -151,6 +155,62 @@ pub(crate) fn half_size(raw: &DecodedRaw) -> Rgb8 {
             }
         }
     });
+    Rgb8 {
+        width,
+        height,
+        data,
+    }
+}
+
+/// Renders a thumbnail with long side at most `long_side` directly by striding 2x2 CFA
+/// cells, avoiding a full `half_size` allocation when no rendered preview is needed.
+pub(crate) fn thumbnail(raw: &DecodedRaw, long_side: usize) -> Rgb8 {
+    let img = &raw.image;
+    let (x0, y0, cw, ch) = raw.crop.map_or((0, 0, img.width, img.height), |c| {
+        (c.x, c.y, c.width, c.height)
+    });
+    let (hw, hh) = ((cw / 2).max(1), (ch / 2).max(1));
+    let long = hw.max(hh);
+    let (width, height) = if long <= long_side {
+        (hw, hh)
+    } else {
+        let dim = |n: usize| ((n * long_side + long / 2) / long).max(1);
+        (dim(hw), dim(hh))
+    };
+    let m = camera_to_srgb(raw).map(|r| r.map(|v| v as f32));
+    let black = raw.color.black_level.map(f32::from);
+    let mean_black = black.iter().sum::<f32>() / 4.0;
+    let scale = 1.0 / (f32::from(raw.color.white_level) - mean_black).max(1.0);
+    let lut = srgb_lut();
+    let mut data = vec![0u8; width * height * 3];
+    for (j, row) in data.chunks_exact_mut(width * 3).enumerate() {
+        let cy = (j * hh / height).min(hh - 1);
+        for (i, px) in row.chunks_exact_mut(3).enumerate() {
+            let cx = (i * hw / width).min(hw - 1);
+            let mut sum = [0f32; 3];
+            let mut n = [0u32; 3];
+            for (dy, dx) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                let x = (x0 + 2 * cx + dx).min(img.width - 1);
+                let y = (y0 + 2 * cy + dy).min(img.height - 1);
+                let pos = (y & 1) * 2 + (x & 1);
+                let ch_idx = usize::from(raw.color.cfa_pattern[pos]).min(2);
+                sum[ch_idx] += (f32::from(img.pixels[y * img.width + x]) - black[pos]).max(0.0);
+                n[ch_idx] += 1;
+            }
+            let cam: [f32; 3] = std::array::from_fn(|c| {
+                if n[c] == 0 {
+                    0.0
+                } else {
+                    sum[c] / n[c] as f32 * scale
+                }
+            });
+            for (out, r) in px.iter_mut().zip(&m) {
+                let lin = r[0] * cam[0] + r[1] * cam[1] + r[2] * cam[2];
+                let idx = (lin.clamp(0.0, 1.0) * (LUT_SIZE - 1) as f32 + 0.5) as usize;
+                *out = lut[idx.min(LUT_SIZE - 1)];
+            }
+        }
+    }
     Rgb8 {
         width,
         height,
@@ -208,6 +268,7 @@ mod tests {
     fn grey_raw(level: u16) -> DecodedRaw {
         let (w, h) = (8, 6);
         DecodedRaw {
+            is_hlg: false,
             make: "NIKON CORPORATION".into(),
             model: "NIKON Z6_3".into(),
             image: CfaImage {

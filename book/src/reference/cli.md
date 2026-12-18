@@ -70,9 +70,10 @@ Options:
   --uncompressed      Store the mosaic uncompressed (2 bytes per pixel: about 1.7 to 2.6
                       times the size of the default DNG)
   --no-preview        Leave out the embedded preview (the thumbnail stays)
-  --with-sidecar      Use the sidecar <name>.xmp (any case) next to each NEF, as written by
-                      Lightroom, Bridge or Capture One, as the DNG's XMP instead of the
-                      NEF's own packet (a regular file of at most 16 MB)
+  --no-xmp            Do not copy the NEF's embedded XMP packet into the DNG
+  --with-sidecar      Use the sidecar <name>.xmp or <name>.<ext>.xmp (any case) next to each
+                      NEF, as written by Lightroom, Capture One, darktable or digiKam, as the
+                      DNG's XMP instead of the NEF's own packet (a regular file of at most 16 MB)
   -j, --jobs <n>      Files converted at once [default: up to 4, and on Linux and macOS at
                       most one per 2 GB of memory; each file already uses every core]
   --json              Print JSON Lines (one event per file, then a summary) instead of text

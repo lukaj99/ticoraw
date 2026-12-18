@@ -37,6 +37,7 @@ fuzz_target!(|input: Input| {
         pixels.pop();
     }
     let raw = DecodedRaw {
+        is_hlg: false,
         make: input.make,
         model: input.model,
         image: CfaImage {

@@ -1,0 +1,11 @@
+prefix=@CMAKE_INSTALL_PREFIX@
+exec_prefix=${prefix}
+libdir=${exec_prefix}/lib
+includedir=${prefix}/include
+
+Name: ticoraw
+Description: Nikon High Efficiency (HE/HE*) NEF raw decoder and DNG writer
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -lticoraw_capi
+Libs.private: -lpthread -ldl -lm
+Cflags: -I${includedir}
