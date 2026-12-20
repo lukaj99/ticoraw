@@ -19,9 +19,10 @@
 //! # API stability
 //!
 //! The stable surface is the crate root ([`inspect_nef`], [`inspect_nef_prefix`],
-//! [`decode_nef`], [`decode_ticoraw`], [`unique_camera_model`] and the data types they
-//! return, plus [`TicoError`] and [`Result`]) and [`dng::decode_dng_cfa`] /
-//! [`dng::encode_uncompressed_dng`].
+//! [`inspect_codestream`], [`decode_nef`], [`decode_parsed_nef`], [`decode_ticoraw`],
+//! [`decode_ticoraw_into`], [`decode_ticoraw_into_with_threads`], [`unique_camera_model`]
+//! and the data types they return, plus [`TicoError`] and [`Result`]) and
+//! [`dng::decode_dng_cfa`] / [`dng::encode_uncompressed_dng`].
 //!
 //! The stage modules [`bitstream`], [`container`], [`entropy`], [`header`], [`mct`],
 //! [`tiff`] and [`wavelet`] are public for testing and for tools that want to look inside a

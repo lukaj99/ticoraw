@@ -74,7 +74,7 @@ ticoraw-cli`.
 ticoraw --version
 ```
 
-It prints something like `ticoraw 0.1.0`. You're done: go on to [Convert your first
+It prints something like `ticoraw 0.2.0`. You're done: go on to [Convert your first
 card](first-conversion.md).
 
 > [!TIP]
@@ -122,7 +122,7 @@ ticoraw-cli`.
 ticoraw --version
 ```
 
-It prints something like `ticoraw 0.1.0`. Go on to [Convert your first
+It prints something like `ticoraw 0.2.0`. Go on to [Convert your first
 card](first-conversion.md).
 
 ## Linux

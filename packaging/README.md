@@ -9,6 +9,7 @@ manifests and the config used to generate `THIRD-PARTY-NOTICES.md`.
 | `scoop/ticoraw.json` | Scoop manifest for the Windows binary archives | **Template, gated** |
 | `winget/*.yaml` | winget manifests (version, installer, locale) for the Windows binary archives | **Template, gated** |
 | `about/about.toml`, `about/about.hbs` | cargo-about config and template for `THIRD-PARTY-NOTICES.md` | Used by `scripts/release/third_party_notices.sh` |
+| `apple/` | `TicorawKit` SwiftPM package and `build-xcframework.sh` for macOS | Builds from source via `ticoraw-capi` |
 
 The scripts live in `scripts/release/`, the workflows in `.github/workflows/release.yml`
 (releases) and `.github/workflows/deny.yml` (cargo-deny, notices, script checks).

@@ -44,7 +44,8 @@ ticoraw convert ~/Pictures/MyCard -r --json > convert-log.jsonl
 | `-o`, `--output <dir>` | Write the DNGs under `<dir>` instead of next to each NEF. The folder is created if needed |
 | `--skip-existing` | Leave a NEF alone if its DNG already exists |
 | `-f`, `--force` | Replace DNGs that already exist |
-| `--with-sidecar` | Use the `.xmp` sidecar next to each NEF as the DNG's XMP (see [Sidecars](#sidecars)) |
+| `--no-xmp` | Do not copy the NEF's embedded XMP packet into the DNG |
+| `--with-sidecar` | Use the `.xmp` sidecar (`<name>.xmp` or `<name>.<ext>.xmp`) next to each NEF as the DNG's XMP (see [Sidecars](#sidecars)) |
 | `--uncompressed` | Store the raw data uncompressed (2 bytes per photosite): simpler to read, but much larger |
 | `--no-preview` | Leave out the embedded preview (the camera's mid-size JPEG, or a rendered one for HLG frames). The small thumbnail is always kept |
 | `-j`, `--jobs <n>` | How many files to convert at once (see [Speed](#speed)) |
@@ -93,21 +94,22 @@ The DNG is meant as a drop-in replacement for one made by Adobe DNG Converter:
   HLG photos, whose camera previews DNG cannot hold; plus a small thumbnail;
 - the colour matrix, as-shot white balance, orientation, the camera's crop and
   `BaselineExposure`, all matching Adobe's;
-- the NEF's file name as `OriginalRawFileName`.
+- the NEF's file name as `OriginalRawFileName`, and `convert` preserves the source NEF's
+  modification time (`mtime`) on the written DNG.
 
 The [ticoraw-dng README](https://github.com/lukaj99/ticoraw/blob/main/crates/ticoraw-dng/README.md)
 lists every part in detail, including what is not written.
 
 ## Sidecars
 
-Lightroom, Bridge and Capture One can save your edits, ratings and keywords next to a raw
-file in a **sidecar** file, `DSC_0001.xmp` for `DSC_0001.NEF`.
+Lightroom, Bridge and Capture One save sidecars as `DSC_0001.xmp` for `DSC_0001.NEF`;
+darktable and digiKam use `DSC_0001.NEF.xmp`.
 
-With `--with-sidecar`, ticoraw looks for `<name>.xmp` (in any case) next to each NEF and,
-when it finds one, writes it into the DNG **instead of** the NEF's own XMP packet. NEFs
-without a sidecar keep their own XMP. Without the flag, sidecars are ignored.
-
-darktable's sidecars are named differently (`DSC_0001.NEF.xmp`) and are not used.
+With `--with-sidecar`, ticoraw looks for `<name>.xmp` or `<name>.<ext>.xmp` (in any case)
+next to each NEF, preferring `<name>.xmp` if both exist, and writes it into the DNG
+**instead of** the NEF's own XMP packet. NEFs without a sidecar keep their own XMP unless
+you pass `--no-xmp`, which leaves out the NEF's embedded XMP packet (a sidecar is still
+written when found with `--with-sidecar`). Without `--with-sidecar`, sidecars are ignored.
 
 A sidecar must be an XMP packet (it must contain `<x:xmpmeta` or `<?xpacket`), or that
 photo fails with a message.
@@ -162,7 +164,7 @@ short of memory.
 (`converted`, `skipped` or `failed`), then a `summary`.
 
 ```json
-{"event":"start","ticoraw_version":"0.1.0","files":1,"jobs":1}
+{"event":"start","ticoraw_version":"0.2.0","files":1,"jobs":1}
 {"event":"converted","input":"MyCard/DCIM/100NZ6_3/DSC_0001.NEF","output":"Out/DCIM/100NZ6_3/DSC_0001.dng","sidecar":null,"bytes_in":13429248,"bytes_out":28355588,"seconds":0.075,"warning":null}
 {"event":"summary","files":1,"converted":1,"skipped":0,"failed":0,"bytes_in":13429248,"bytes_out":28355588,"seconds":0.076,"files_per_second":13.099,"mb_per_second":175.904}
 ```

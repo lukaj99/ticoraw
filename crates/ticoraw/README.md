@@ -48,8 +48,12 @@ std::fs::write("DSC_0001.dng", ticoraw::dng::encode_uncompressed_dng(&raw)?)?;
 |---|---|
 | `inspect_nef(&[u8]) -> Result<NefInspection>` | Parse the container and codestream headers without decoding pixels |
 | `inspect_nef_prefix(prefix: &[u8], file_len: usize) -> Result<NefInspection>` | The same from just the first bytes of a file (in practice a megabyte or two); a prefix that is too short fails with `Truncated` |
-| `decode_nef(&[u8]) -> Result<DecodedRaw>` | Decode a HE/HE\* NEF: `make`, `model`, `image: CfaImage`, `color: ColorInfo`, `orientation`, `crop`, `baseline_exposure` |
+| `inspect_codestream(&[u8]) -> Result<CodestreamInfo>` | Parse a bare TicoRAW codestream's main header (SOC..SLH) without a NEF container |
+| `decode_nef(&[u8]) -> Result<DecodedRaw>` | Decode a HE/HE\* NEF: `make`, `model`, `image: CfaImage`, `color: ColorInfo`, `orientation`, `crop`, `baseline_exposure`, `is_hlg` |
+| `decode_parsed_nef(&container::ParsedNef) -> Result<DecodedRaw>` | Decode from a single-pass `container::parse_nef_full` parse (reused when also extracting carried metadata) |
 | `decode_ticoraw(&[u8]) -> Result<CfaImage>` | Decode a bare TicoRAW codestream (SOC..EOC) |
+| `decode_ticoraw_into(&[u8], &mut [u16]) -> Result<(usize, usize)>` | Decode a bare TicoRAW codestream directly into a caller-owned buffer, returning `(width, height)` |
+| `decode_ticoraw_into_with_threads(&[u8], &mut [u16], usize) -> Result<(usize, usize)>` | Same as `decode_ticoraw_into`, with a worker-thread count (`0` = default pool, `1` = sequential) |
 | `unique_camera_model(make, model) -> String` | Adobe's camera name for a body (`Nikon Z 6 3`, ...), as DNG `UniqueCameraModel` |
 | `NikonCompression::{from_code, code}` | Map the MakerNote 0x0051 compression code (13 = HE, 14 = HE\*, 3 = lossless) to and from the enum |
 | `dng::encode_uncompressed_dng(&DecodedRaw) -> Result<Vec<u8>>` | Serialise a decode as a minimal uncompressed CFA DNG |

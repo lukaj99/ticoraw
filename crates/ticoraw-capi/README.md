@@ -70,6 +70,16 @@ cc -std=c99 -I crates/ticoraw-capi/include crates/ticoraw-capi/examples/convert.
 The default `parallel` feature decodes and encodes on all cores with a rayon thread pool.
 Build with `--no-default-features` for a single-threaded library; the output is identical.
 
+### Packaging and wrappers
+
+The crate ships templates and metadata for downstream C/C++ and Apple builds:
+
+- `pkg/ticoraw.pc.in`: `pkg-config` template.
+- `cmake/ticorawConfig.cmake.in`: CMake config-package template (`ticoraw::ticoraw`).
+- `[package.metadata.capi]` in `Cargo.toml`: `cargo-c` header and `pkg-config` metadata.
+- [`packaging/apple/README.md`](https://github.com/lukaj99/ticoraw/blob/main/packaging/apple/README.md):
+  `TicorawKit` SwiftPM wrapper and `build-xcframework.sh` for macOS.
+
 ## API
 
 All names start with `tr_`. Fallible functions return a `TrStatus`; `TR_STATUS_OK` (0) is
@@ -77,11 +87,14 @@ success.
 
 | Function | Purpose |
 |---|---|
-| `tr_version()`, `tr_abi_version()` | Library version string; ABI version (`TR_ABI_VERSION`) |
+| `tr_version()`, `tr_abi_version()` | Library version string; ABI version (`TR_ABI_VERSION`, currently `2`) |
 | `tr_decode_nef(data, len, &raw)` | Decode a HE/HE\* NEF into a `TrRaw` handle |
-| `tr_raw_width/height/pixels/make/model/orientation/white_level(raw)` | Plain values; 0 or `NULL` for a `NULL` handle |
+| `tr_raw_width/height/pixels/make/model/unique_camera_model/orientation/white_level/is_hlg(raw)` | Plain values; `0` or `NULL` for a `NULL` handle |
 | `tr_raw_cfa_pattern/black_level/color_matrix/as_shot_neutral/crop/baseline_exposure(raw, out)` | Write into caller arrays; `TR_STATUS_NOT_PRESENT` when the value is absent |
 | `tr_raw_free(raw)` | Release a `TrRaw` |
+| `tr_inspect_codestream(cs, len, &info)` | Inspect a bare TicoRAW codestream header into `TrCodestreamInfo` without a NEF container |
+| `tr_decode_ticoraw_into(cs, len, out_pixels, out_cap, opts, &w, &h)` | Decode a bare TicoRAW codestream into a caller-owned `uint16_t` buffer (`TrDecodeOptions` controls worker threads: `0` = all cores, `1` = sequential; `opts` may be `NULL`) |
+| `tr_extract_preview(nef, len, &buf, &w, &h, &is_srgb)` | Extract the embedded camera JPEG on SDR NEFs without decoding raw pixels, or render a half-size sRGB JPEG on HLG NEFs |
 | `tr_nef_to_dng(data, len, opts, &buf)` | Convert to a complete DNG in a `TrBuffer` (`opts` may be `NULL`) |
 | `tr_inspect_json(data, len, &buf)` | Describe a NEF without decoding pixels, as JSON |
 | `tr_buffer_data/len(buf)`, `tr_buffer_free(buf)` | Read and release a `TrBuffer` |
@@ -100,7 +113,7 @@ its buffer is NUL-terminated after `tr_buffer_len` bytes.
 | 2 | `TR_STATUS_INVALID_ARGUMENT` | Unknown option value, `struct_size` too small, non-UTF-8 string |
 | 3 | `TR_STATUS_NOT_PRESENT` | Optional value absent (not an error; no message recorded) |
 | 10-15 | `TRUNCATED`, `CONTAINER`, `HEADER`, `UNSUPPORTED`, `ENTROPY`, `JPEG` | The decoder's `TicoError` variants |
-| 20-23 | `INVALID_IMAGE`, `INVALID_METADATA`, `TOO_LARGE`, `PREVIEW` | The DNG writer's `Error` variants |
+| 20-24 | `INVALID_IMAGE`, `INVALID_METADATA`, `TOO_LARGE`, `PREVIEW`, `IO` | The DNG writer's `Error` variants |
 | 100 | `TR_STATUS_PANIC` | A bug: a Rust panic was caught at the boundary. Please report it |
 
 Messages are the Rust errors' `Display` text, for example
@@ -125,11 +138,11 @@ Messages are the Rust errors' `Display` text, for example
 
 - `TR_ABI_VERSION` (and `tr_abi_version()`) increase whenever a function, status code,
   constant or struct field is added. Nothing is removed or changes meaning.
-- `TrDngOptions` starts with `uint32_t struct_size`. Fields are only appended, and a new
-  field's zero value always means the earlier behaviour, so a zero-initialised struct with
-  `struct_size = sizeof(TrDngOptions)` gives the defaults on every version. A library
-  rejects a `struct_size` smaller than its version-1 struct and ignores fields beyond the
-  ones it knows.
+- `TrDngOptions` and `TrDecodeOptions` both start with `uint32_t struct_size`. Fields are
+  only appended, and a new field's zero value always means the earlier behaviour, so a
+  zero-initialised struct with `struct_size = sizeof(...)` gives the defaults on every
+  version. A library rejects a `struct_size` smaller than its version-1 struct and ignores
+  fields beyond the ones it knows.
 - Enumerations cross the boundary as fixed-width integers (`TrStatus` is `int32_t`,
   option values `uint32_t`); treat unknown status codes as generic failures.
 

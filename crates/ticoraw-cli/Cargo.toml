@@ -22,6 +22,7 @@ authors.workspace = true
 [[bin]]
 name = "ticoraw"
 path = "src/main.rs"
+doc = false
 
 [dependencies]
 ctrlc = { version = "3.5.2", features = ["termination"] }
