@@ -170,8 +170,8 @@ In Rust:
 
 ```toml
 [dependencies]
-ticoraw = "0.2"
-ticoraw-dng = "0.2"
+ticoraw = "0.3"
+ticoraw-dng = "0.3"
 ```
 
 ```rust

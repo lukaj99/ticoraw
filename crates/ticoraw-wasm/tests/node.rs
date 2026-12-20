@@ -118,6 +118,7 @@ fn decode_matches_the_rust_api() {
     assert_eq!(num(&d, "whiteLevel"), 15892.0);
     assert_eq!(num(&d, "orientation"), 1.0);
     assert_eq!(num(&d, "baselineExposure"), 0.25);
+    assert_eq!(get(&d, "isHlg").as_bool(), Some(false));
     let m = numbers(&d, "colorMatrix");
     assert_eq!(m.len(), 9);
     assert!((m[0] - 1.1206).abs() < 1e-12);

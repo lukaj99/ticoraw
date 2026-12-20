@@ -4,7 +4,7 @@ description = "Stable C ABI for the ticoraw Nikon HE/HE* NEF decoder and DNG wri
 keywords = ["nikon", "nef", "raw", "dng", "ffi"]
 categories = ["multimedia::images", "external-ffi-bindings"]
 readme = "README.md"
-include = ["src/**", "include/**", "cbindgen.toml", "Cargo.toml", "LICENSE-*", "README.md"]
+include = ["src/**", "include/**", "pkg/**", "cmake/**", "cbindgen.toml", "Cargo.toml", "LICENSE-*", "README.md"]
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -31,8 +31,8 @@ default = ["parallel"]
 parallel = ["ticoraw/parallel", "ticoraw-dng/parallel"]
 
 [dependencies]
-ticoraw = { path = "../ticoraw", version = "0.2.0", default-features = false }
-ticoraw-dng = { path = "../ticoraw-dng", version = "0.2.0", default-features = false }
+ticoraw = { path = "../ticoraw", version = "0.3.0", default-features = false }
+ticoraw-dng = { path = "../ticoraw-dng", version = "0.3.0", default-features = false }
 
 # The workspace lints, except that `unsafe_code` is `deny` rather than `forbid`: the C ABI
 # needs `unsafe`, and it is allowed in exactly one module (`src/ffi.rs`).

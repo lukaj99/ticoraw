@@ -15,13 +15,14 @@
 #                                         "## [X.Y.Z] - DATE" and adds the release link
 # then regenerates the three lockfiles (Cargo.lock, crates/ticoraw-py/Cargo.lock and
 # fuzz/Cargo.lock; `cargo update --workspace` changes only the workspace crates' own
-# entries), regenerates THIRD-PARTY-NOTICES.md (needs cargo-about) and runs
-# check_version.sh vX.Y.Z.
+# entries), regenerates THIRD-PARTY-NOTICES.md and crates/ticoraw-py/THIRD-PARTY-NOTICES.md
+# (needs cargo-about) and runs check_version.sh vX.Y.Z.
 #
 #   --dry-run       print the edits as a diff and the commands it would run; change nothing
 #   --date          the release date for CHANGELOG.md (default: today, UTC)
-#   --skip-notices  leave THIRD-PARTY-NOTICES.md alone (regenerate it before committing:
-#                   scripts/release/third_party_notices.sh)
+#   --skip-notices  leave the THIRD-PARTY-NOTICES.md files alone (regenerate them before
+#                   committing: scripts/release/third_party_notices.sh and
+#                   crates/ticoraw-py/scripts/third_party_notices.sh)
 #
 # Needs cargo and jq. It does not commit, tag or push.
 set -eu
@@ -200,6 +201,9 @@ if [ "$dry_run" -eq 1 ]; then
   done
   if [ "$skip_notices" -eq 0 ]; then
     echo "Would run: scripts/release/third_party_notices.sh"
+    if [ -x "$root/crates/ticoraw-py/scripts/third_party_notices.sh" ]; then
+      echo "Would run: crates/ticoraw-py/scripts/third_party_notices.sh"
+    fi
   fi
   echo "Would run: scripts/release/check_version.sh v$new"
   exit 0
@@ -229,6 +233,9 @@ done
 
 if [ "$skip_notices" -eq 0 ]; then
   "$here/third_party_notices.sh"
+  if [ -x "$root/crates/ticoraw-py/scripts/third_party_notices.sh" ]; then
+    "$root/crates/ticoraw-py/scripts/third_party_notices.sh"
+  fi
 else
   echo "warning: THIRD-PARTY-NOTICES.md not regenerated; run scripts/release/third_party_notices.sh" >&2
 fi

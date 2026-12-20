@@ -73,6 +73,8 @@ export interface DecodedRaw {
   crop: Crop | null;
   /** DNG `BaselineExposure` in EV. */
   baselineExposure: number | null;
+  /** `true` when the frame was shot in Nikon's HLG tone mode. */
+  isHlg: boolean;
 }
 
 /** The result of `decodeDng`. */
@@ -133,7 +135,7 @@ export interface DngOptions {
 /** The `kind` of a thrown `TicoError`. */
 export type TicoErrorKind =
   | "Truncated" | "Container" | "Header" | "Unsupported" | "Entropy" | "Jpeg"
-  | "InvalidImage" | "InvalidMetadata" | "TooLarge" | "Preview";
+  | "InvalidImage" | "InvalidMetadata" | "TooLarge" | "Preview" | "Io";
 
 /** Every decoding or conversion failure is thrown as one of these. */
 export interface TicoError extends Error {
@@ -253,6 +255,7 @@ pub fn decode(
                 .and_then(|r| model::ratios([r]))
                 .map_or(JsValue::NULL, |[ev]| ev.into()),
         ),
+        ("isHlg", raw.is_hlg.into()),
     ])
 }
 

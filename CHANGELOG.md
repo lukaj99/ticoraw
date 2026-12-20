@@ -7,6 +7,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-20
+
 ### Added
 
 - `ticoraw`: `DecodedRaw::is_hlg`, `container::parse_nef_full` / `ParsedNef` for single-pass
@@ -25,13 +27,17 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   of the source NEF's modification time (`mtime`) on converted DNGs.
 - `ticoraw-py`: `RawImage.is_hlg` attribute, type stub, docs and conformance test
   assertions.
+- `ticoraw-wasm`: `isHlg` field on `decode()` / `DecodedRaw` and `"Io"` in
+  `TicoErrorKind`.
+- `ticoraw-capi`: includes `pkg/` and `cmake/` templates in the published crate.
 - `packaging/apple/`: `TicorawKit` SwiftPM wrapper over `ticoraw-capi` and
   `scripts/build-xcframework.sh` for macOS.
 
 ### Changed
 
-- `ticoraw`, `ticoraw-dng`, `ticoraw-cli` and `ticoraw-capi` 0.2.0 are on crates.io; install
-  with `cargo install --locked ticoraw-cli` and depend on `ticoraw = "0.2"`.
+- **Breaking (SemVer minor 0.3.0):** added `DecodedRaw::is_hlg` (`bool`) and
+  `ticoraw_dng::Error::Io(String)`, and bumped `ticoraw-capi` to `TR_ABI_VERSION 2`.
+  Depend on `ticoraw = "0.3"` and `ticoraw-dng = "0.3"` on crates.io.
 - Decoder and DNG pipeline optimizations across bitstream reading, entropy workspace reuse,
   wavelet and MCT stages, transfer-curve LUTs, single-pass NEF parsing, streaming TIFF
   writing and strided thumbnail generation.
@@ -43,6 +49,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   passes in CI.
 - `ticoraw-cli`: set `doc = false` on the `ticoraw` binary target to avoid a `rustdoc`
   output-directory collision with the `ticoraw` library crate (`cargo doc --workspace`).
+- `scripts/release/bump_version.sh`: also regenerates
+  `crates/ticoraw-py/THIRD-PARTY-NOTICES.md`.
 
 ## [0.2.0] - 2026-10-27
 
@@ -276,5 +284,6 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `scan` refuses non-regular files and, without `--decode`, reads only a prefix of each
   file.
 
+[0.3.0]: https://github.com/lukaj99/ticoraw/releases/tag/v0.3.0
 [0.2.0]: https://github.com/lukaj99/ticoraw/releases/tag/v0.2.0
 [0.1.0]: https://github.com/lukaj99/ticoraw/releases/tag/v0.1.0

@@ -13,8 +13,8 @@ Both crates are on crates.io (`cargo add ticoraw ticoraw-dng`). You need Rust 1.
 
 ```toml
 [dependencies]
-ticoraw = "0.2"
-ticoraw-dng = "0.2"
+ticoraw = "0.3"
+ticoraw-dng = "0.3"
 ```
 
 Every example below is a complete `src/main.rs` that reads `DSC_0001.NEF` from the current
@@ -259,8 +259,8 @@ encode on every core. Turn it off for a single-threaded build with no dependenci
 
 ```toml
 [dependencies]
-ticoraw = { version = "0.2", default-features = false }
-ticoraw-dng = { version = "0.2", default-features = false }
+ticoraw = { version = "0.3", default-features = false }
+ticoraw-dng = { version = "0.3", default-features = false }
 ```
 
 Without it, both crates build for `wasm32-unknown-unknown`. The
