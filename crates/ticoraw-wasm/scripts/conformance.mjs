@@ -100,6 +100,13 @@ function check(s) {
   if (Math.abs((d.baselineExposure ?? 0) - s.baseline_exposure) > 1e-9) {
     failures.push(`baseline_exposure: got ${d.baselineExposure}, want ${s.baseline_exposure}`);
   }
+  if (typeof d.isHlg !== "boolean") {
+    failures.push(`isHlg: expected boolean, got ${typeof d.isHlg}`);
+  } else if (s.id === "zr_hestar" && !d.isHlg) {
+    failures.push(`isHlg: got false, want true`);
+  } else if (s.id === "z9_he" && d.isHlg) {
+    failures.push(`isHlg: got true, want false`);
+  }
 
   t0 = performance.now();
   const dng = ticoraw.toDng(nef, { originalRawFileName: `${s.id}.nef` });

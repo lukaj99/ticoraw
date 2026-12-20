@@ -46,7 +46,7 @@ The package, named `ticoraw`, contains:
 | Function | Returns |
 |---|---|
 | `toDng(bytes, options?)` | a complete DNG as a `Uint8Array` |
-| `decode(bytes)` | `{ width, height, pixels: Uint16Array, cfaPattern, blackLevel, whiteLevel, colorMatrix, asShotNeutral, orientation, crop, baselineExposure, make, model, uniqueCameraModel }` |
+| `decode(bytes)` | `{ width, height, pixels: Uint16Array, cfaPattern, blackLevel, whiteLevel, colorMatrix, asShotNeutral, orientation, crop, baselineExposure, isHlg, make, model, uniqueCameraModel }` |
 | `inspect(bytes)` | container and codestream facts without decoding pixels |
 | `inspectPrefix(prefix, fileLength)` | the same from the first megabyte or two of a file |
 | `decodeDng(bytes)` | the CFA mosaic of a DNG, e.g. to check a conversion |

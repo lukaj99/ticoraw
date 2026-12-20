@@ -164,7 +164,7 @@ short of memory.
 (`converted`, `skipped` or `failed`), then a `summary`.
 
 ```json
-{"event":"start","ticoraw_version":"0.2.0","files":1,"jobs":1}
+{"event":"start","ticoraw_version":"0.3.0","files":1,"jobs":1}
 {"event":"converted","input":"MyCard/DCIM/100NZ6_3/DSC_0001.NEF","output":"Out/DCIM/100NZ6_3/DSC_0001.dng","sidecar":null,"bytes_in":13429248,"bytes_out":28355588,"seconds":0.075,"warning":null}
 {"event":"summary","files":1,"converted":1,"skipped":0,"failed":0,"bytes_in":13429248,"bytes_out":28355588,"seconds":0.076,"files_per_second":13.099,"mb_per_second":175.904}
 ```

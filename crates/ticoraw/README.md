@@ -22,7 +22,7 @@ on top of it.
 
 ```toml
 [dependencies]
-ticoraw = "0.2"
+ticoraw = "0.3"
 ```
 
 ## Example
@@ -91,7 +91,7 @@ has no dependencies. It still uses `std` for `Vec` and `String`, but never touch
 filesystem, threads or the clock, so it builds for `wasm32-unknown-unknown`:
 
 ```toml
-ticoraw = { version = "0.2", default-features = false }
+ticoraw = { version = "0.3", default-features = false }
 ```
 
 ```sh
