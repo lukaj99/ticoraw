@@ -105,8 +105,10 @@ open.
 
 ### Does ticoraw use my sidecar edits?
 
-Only if you ask. With `--with-sidecar`, a Lightroom-style `DSC_0001.xmp` next to the NEF
-becomes the DNG's XMP. See [Sidecars](converting.md#sidecars).
+Only if you ask. With `--with-sidecar`, a sidecar next to the NEF (`DSC_0001.xmp` for
+Lightroom, Bridge and Capture One, or `DSC_0001.NEF.xmp` for darktable and digiKam)
+becomes the DNG's XMP. Pass `--no-xmp` to omit the NEF's embedded XMP packet. See
+[Sidecars](converting.md#sidecars).
 
 ## About the project
 

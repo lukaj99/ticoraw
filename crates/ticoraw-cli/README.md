@@ -57,7 +57,7 @@ ticoraw report DSC_0001.NEF
 
 | Command | Options | What it does |
 |---|---|---|
-| `convert <file\|dir>...` | `-o, --output <dir>`, `-r, --recursive`, `--skip-existing`, `-f, --force`, `--uncompressed`, `--no-preview`, `--with-sidecar`, `-j, --jobs <n>`, `--json` | Converts every HE/HE\* NEF given, or found as a `.nef` / `.nrw` file (any case) in a given folder, to a complete DNG. Classic NEFs are skipped with a note. Prints one line per file and a summary with throughput |
+| `convert <file\|dir>...` | `-o, --output <dir>`, `-r, --recursive`, `--skip-existing`, `-f, --force`, `--uncompressed`, `--no-preview`, `--no-xmp`, `--with-sidecar`, `-j, --jobs <n>`, `--json` | Converts every HE/HE\* NEF given, or found as a `.nef` / `.nrw` file (any case) in a given folder, to a complete DNG. Classic NEFs are skipped with a note. Prints one line per file and a summary with throughput |
 | `decode <file.nef>` | `-o, --output <path>`, `--format dng\|pgm`, `--uncompressed`, `--no-preview`, `-f, --force` | Converts one file to a complete DNG (default) or a PGM. The default output is the input path with a `.dng` / `.pgm` extension |
 | `inspect <file.nef>...` | `--json` | Camera model, raw dimensions, codec (TicoRAW or classic Nikon), MakerNote compression mode, raw strip location, black levels and, for TicoRAW strips, the codestream layout and transfer curve. `--json` prints one array with an object per file |
 | `verify <file.nef> <reference.dng>` | | Decodes the NEF and the DNG's full-resolution CFA image (lossless JPEG or uncompressed), then prints the mismatch count, the largest absolute difference and mismatches per 2x2 CFA site |
@@ -77,10 +77,14 @@ on usage errors.
   matrix, levels, `BaselineExposure`, default crop, orientation and `UniqueCameraModel`
   equal Adobe's. See
   the [ticoraw-dng README](https://github.com/lukaj99/ticoraw/blob/main/crates/ticoraw-dng/README.md).
-- **Sidecars.** `convert --with-sidecar` uses the `<name>.xmp` file next to each NEF (as
-  Lightroom, Bridge or Capture One write it) as the DNG's XMP instead of the NEF's own.
-  Only a regular file (or a link to one) of at most 16 MB is read; anything else fails
-  that NEF.
+- **Sidecars and XMP.** `convert --with-sidecar` uses the `<name>.xmp` or `<name>.<ext>.xmp`
+  file (any case, as Lightroom, Bridge, Capture One, darktable or digiKam write it;
+  `<name>.xmp` wins if both exist) next to each NEF as the DNG's XMP instead of the NEF's
+  own. Only a regular file (or a link to one) of at most 16 MB is read; anything else fails
+  that NEF. `--no-xmp` leaves out the NEF's embedded XMP packet (while `--with-sidecar`
+  still writes a sidecar when found).
+- **Timestamps.** `convert` preserves the source NEF's modification time (`mtime`) on the
+  written DNG.
 - **Where DNGs go.** Next to each NEF, or with `-o` under that folder. Files found in a
   given folder keep their path relative to it, so a card's `100NCZ_6` folders reappear
   under the output folder.

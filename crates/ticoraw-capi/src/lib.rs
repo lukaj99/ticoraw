@@ -40,7 +40,7 @@ pub const TR_ABI_VERSION: u32 = 2;
 /// Result of every fallible `tr_*` function. `TR_STATUS_OK` is 0; every other value is a
 /// failure whose message `tr_last_error_message()` returns.
 ///
-/// The codes 10..=15 mirror the variants of `TicoError` and 20..=23 those of
+/// The codes 10..=15 mirror the variants of `TicoError` and 20..=24 those of
 /// `ticoraw_dng::Error`. New codes may be added; treat unknown ones as generic failures.
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

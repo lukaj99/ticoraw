@@ -86,7 +86,7 @@ try {
 
 `kind` is the Rust error variant: `Truncated` (with `what` and `offset`), `Container`,
 `Header`, `Unsupported` (for example a classic, non-HE NEF), `Entropy`, `Jpeg`,
-`InvalidImage`, `InvalidMetadata`, `TooLarge` or `Preview`. `message` is the same text the
+`InvalidImage`, `InvalidMetadata`, `TooLarge`, `Preview` or `Io`. `message` is the same text the
 Rust library and the `ticoraw` CLI print. Bad arguments throw a `TypeError`.
 
 The decoder does not panic on any input: it is fuzzed, and the tests feed this module

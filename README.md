@@ -95,7 +95,9 @@ Each DNG is meant to stand in for the one Adobe DNG Converter would write:
 - **Identical pixels.** Every photosite equals Adobe's output, on every camera listed below.
 - **Lossless.** The raw data is stored with lossless compression; nothing is thrown away.
 - **Your metadata.** The camera's EXIF (date, exposure, lens), GPS position, XMP (ratings,
-  keywords; or your Lightroom sidecar with `--with-sidecar`) and the Nikon MakerNote.
+  keywords; or your Lightroom, Capture One, darktable or digiKam sidecar with
+  `--with-sidecar`, or omitted with `--no-xmp`), the Nikon MakerNote, and preserved file
+  modification times (`mtime`) on `convert`.
 - **Previews.** A thumbnail and a large preview (the camera's own JPEG when there is one),
   so file browsers show the picture.
 - **Adobe's rendering metadata.** Colour matrix, white and black levels, baseline
@@ -143,7 +145,8 @@ with a clear error rather than decoded wrongly.
 | `report` | Print a privacy-safe JSON report for a bug report | `ticoraw report DSC_0001.NEF` |
 
 Useful `convert` options: `--skip-existing` to resume, `--force` to overwrite,
-`--with-sidecar` to use Lightroom's `.xmp` sidecar, `--json` for scripts and `-j` to set
+`--with-sidecar` to use Lightroom, Capture One, darktable or digiKam `.xmp` sidecars,
+`--no-xmp` to drop embedded XMP, `--json` for scripts and `-j` to set
 how many files run at once. Every command explains itself with `--help`. Exit status is 0
 on success, 1 when a file failed and 2 for a usage error.
 
@@ -160,7 +163,8 @@ accepts file paths.
 | Rust | [`ticoraw`](crates/ticoraw/README.md) (decoder), [`ticoraw-dng`](crates/ticoraw-dng/README.md) (DNG writer) | crates.io: `cargo add ticoraw ticoraw-dng` |
 | C and C++ | [`ticoraw-capi`](crates/ticoraw-capi/README.md), header `include/ticoraw.h` | Source on crates.io (`ticoraw-capi`), or `cargo build -p ticoraw-capi --release` in a clone |
 | Python | [`crates/ticoraw-py`](crates/ticoraw-py/README.md), numpy arrays, rawpy-style names | `pip install` from a clone; PyPI wheels pending licensing review |
-| JavaScript | [`crates/ticoraw-wasm`](crates/ticoraw-wasm/README.md), WebAssembly for browsers and Node.js | Build with wasm-pack; npm package pending licensing review |
+| JavaScript | [`ticoraw-wasm`](crates/ticoraw-wasm/README.md), WebAssembly for browsers and Node.js | Build with wasm-pack; npm package pending licensing review |
+| Swift (Apple) | [`TicorawKit`](packaging/apple/README.md), SwiftPM wrapper over `ticoraw-capi` | Build with `packaging/apple/scripts/build-xcframework.sh` on macOS |
 
 In Rust:
 

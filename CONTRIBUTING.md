@@ -114,9 +114,10 @@ runs weekly (and on demand), skipping a scheduled run when `main` is unchanged.
 ```sh
 cd crates/ticoraw-py
 python -m venv .venv && . .venv/bin/activate
-pip install maturin pytest numpy
+pip install maturin pytest numpy mypy
 maturin develop --release        # builds and installs `ticoraw` into the venv
 pytest
+python -m mypy.stubtest ticoraw
 cargo fmt --check && cargo clippy --all-targets -- -D warnings
 ```
 

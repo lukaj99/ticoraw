@@ -7,10 +7,42 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `ticoraw`: `DecodedRaw::is_hlg`, `container::parse_nef_full` / `ParsedNef` for single-pass
+  container + metadata parsing, `decode_parsed_nef`, `inspect_codestream`,
+  `decode_ticoraw_into` and `decode_ticoraw_into_with_threads`.
+- `ticoraw-dng`: `convert_with_report` (`ConvertReport`), `extract_preview`
+  (`ExtractedPreview`), `write_to` (streaming to `std::io::Write`), `Error::Io` and
+  `CarriedMetadata::from_parsed_nef`.
+- `ticoraw-capi` (`TR_ABI_VERSION 2`): `tr_raw_unique_camera_model`, `tr_raw_is_hlg`,
+  `tr_inspect_codestream` (`TrCodestreamInfo`), `tr_decode_ticoraw_into`
+  (`TrDecodeOptions`), `tr_extract_preview`, `TR_STATUS_IO` (status `24`), `pkg-config` and
+  CMake config templates (`pkg/ticoraw.pc.in`, `cmake/ticorawConfig.cmake.in`), and
+  `[package.metadata.capi]` metadata for `cargo-c`.
+- `ticoraw-cli`: `--no-xmp` option on `convert`, darktable/digiKam `<name>.<ext>.xmp`
+  sidecar support in `--with-sidecar` (`<name>.xmp` wins if both exist), and preservation
+  of the source NEF's modification time (`mtime`) on converted DNGs.
+- `ticoraw-py`: `RawImage.is_hlg` attribute, type stub, docs and conformance test
+  assertions.
+- `packaging/apple/`: `TicorawKit` SwiftPM wrapper over `ticoraw-capi` and
+  `scripts/build-xcframework.sh` for macOS.
+
 ### Changed
 
 - `ticoraw`, `ticoraw-dng`, `ticoraw-cli` and `ticoraw-capi` 0.2.0 are on crates.io; install
   with `cargo install --locked ticoraw-cli` and depend on `ticoraw = "0.2"`.
+- Decoder and DNG pipeline optimizations across bitstream reading, entropy workspace reuse,
+  wavelet and MCT stages, transfer-curve LUTs, single-pass NEF parsing, streaming TIFF
+  writing and strided thumbnail generation.
+- `ticoraw-wasm`: maps `ticoraw_dng::Error::Io` to `TicoError` kind `"Io"`.
+
+### Fixed
+
+- `ticoraw-py`: declared `RawImage.is_hlg` in `ticoraw/__init__.pyi` so `mypy.stubtest`
+  passes in CI.
+- `ticoraw-cli`: set `doc = false` on the `ticoraw` binary target to avoid a `rustdoc`
+  output-directory collision with the `ticoraw` library crate (`cargo doc --workspace`).
 
 ## [0.2.0] - 2026-10-27
 

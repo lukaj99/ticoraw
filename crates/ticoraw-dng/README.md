@@ -5,7 +5,9 @@ Writes complete DNG files from Nikon **High Efficiency (HE)** and **High Efficie
 The output is meant as a drop-in replacement for an Adobe DNG Converter file: the camera
 metadata survives, file browsers show a preview, and the raw data is losslessly compressed.
 
-Like `ticoraw`, the crate does no I/O: bytes in, bytes out.
+Like `ticoraw`, the crate does not touch the filesystem: `convert`, `write` and
+`extract_preview` work on byte slices, and `write_to` streams into any caller-supplied
+`std::io::Write`.
 
 ```rust
 let nef = std::fs::read("DSC_0001.NEF")?;
@@ -72,6 +74,15 @@ written: a second (illuminant A) colour matrix, `NoiseProfile`, lens-correction 
 
 The lower-level `write(&DecodedRaw, &CarriedMetadata, &Options)` takes a decoded image and
 the metadata to carry separately; `CarriedMetadata::from_nef` collects the latter.
+
+Additional entry points:
+
+| Function | Purpose |
+|---|---|
+| `convert_with_report(&[u8], &Options) -> Result<ConvertReport, Error>` | Single-pass NEF parse and DNG conversion returning the DNG bytes together with dimensions, `make`, `model` and `has_color_profile` |
+| `extract_preview(&[u8]) -> Result<ExtractedPreview, Error>` | Returns the embedded camera JPEG on SDR NEFs without decoding raw pixels, or renders a half-size sRGB JPEG on HLG NEFs (or NEFs without a usable JPEG) |
+| `write_to(&DecodedRaw, &CarriedMetadata, &Options, &mut impl Write) -> Result<(), Error>` | Streams the DNG directly to a writer, reporting write failures as `Error::Io` |
+| `CarriedMetadata::from_parsed_nef(&ticoraw::container::ParsedNef)` | Builds carried metadata from a single-pass `ticoraw::container::parse_nef_full` parse |
 
 ## Lossless compression
 

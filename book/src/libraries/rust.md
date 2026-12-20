@@ -17,9 +17,6 @@ ticoraw = "0.2"
 ticoraw-dng = "0.2"
 ```
 
-This follows the `main` branch. To pin an exact commit, add `rev = "<commit hash>"` to both
-lines. Either way, Cargo records the commit it used in `Cargo.lock`.
-
 Every example below is a complete `src/main.rs` that reads `DSC_0001.NEF` from the current
 directory. Each one has been compiled and run against this version of the crates.
 
@@ -150,6 +147,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 | `orientation` | TIFF orientation (1 = normal, 6 and 8 = portrait) |
 | `crop` | The camera's recommended crop, `Option<Crop { x, y, width, height }>` |
 | `baseline_exposure` | Adobe's `BaselineExposure` in EV, as a rational, including +1 EV for HLG frames |
+| `is_hlg` | `true` when the frame was shot in Nikon's HLG tone mode |
 
 ## Handle errors
 
@@ -242,6 +240,17 @@ fn main() -> Result<(), Box<dyn Error>> {
 `ticoraw::dng::decode_dng_cfa` also reads DNGs from other converters (lossless JPEG or
 uncompressed), which is how `ticoraw verify` compares against Adobe.
 
+For lower-level or streaming workflows, the crates also provide:
+
+- `ticoraw::container::parse_nef_full` with `ticoraw::decode_parsed_nef` and
+  `CarriedMetadata::from_parsed_nef` to parse a NEF once and reuse the result;
+- `ticoraw_dng::convert_with_report` for single-pass conversion that also returns image
+  dimensions, `make`, `model` and `has_color_profile`;
+- `ticoraw_dng::write_to` to stream a DNG directly into any `std::io::Write` (returning
+  `ticoraw_dng::Error::Io` on write failures);
+- `ticoraw_dng::extract_preview` to get the embedded camera JPEG on SDR NEFs without
+  decoding raw pixels, or render a half-size sRGB JPEG on HLG NEFs.
+
 ## Threads and WebAssembly
 
 The default `parallel` feature uses [rayon](https://crates.io/crates/rayon) to decode and
@@ -259,9 +268,11 @@ Without it, both crates build for `wasm32-unknown-unknown`. The
 
 ## API stability
 
-The crate roots (`ticoraw::{inspect_nef, inspect_nef_prefix, decode_nef, decode_ticoraw,
-...}` and `ticoraw_dng::{convert, write, Options, ...}`) and
-`ticoraw::dng::{decode_dng_cfa, encode_uncompressed_dng}` are the stable API. The
+The crate roots (`ticoraw::{inspect_nef, inspect_nef_prefix, inspect_codestream, decode_nef,
+decode_parsed_nef, decode_ticoraw, decode_ticoraw_into, decode_ticoraw_into_with_threads,
+...}` and `ticoraw_dng::{convert, convert_with_report, extract_preview, write, write_to,
+Options, ...}`) and `ticoraw::dng::{decode_dng_cfa, encode_uncompressed_dng}` are the stable
+API. The
 lower-level stage modules (`bitstream`, `container`, `entropy`, `header`, `mct`, `tiff`,
 `wavelet`) are public for tools that want to look inside the codestream, and may change in
 minor releases. Before 1.0, a minor version (0.x) may change the API.
