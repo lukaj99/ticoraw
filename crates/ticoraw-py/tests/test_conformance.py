@@ -94,6 +94,11 @@ def test_decode_matches_manifest(sample):
     assert raw.orientation == s["orientation"]
     assert list(raw.crop) == s["crop"]
     assert raw.baseline_exposure == pytest.approx(s["baseline_exposure"], abs=0.005)
+    assert isinstance(raw.is_hlg, bool)
+    if s["id"] == "zr_hestar":
+        assert raw.is_hlg is True
+    elif s["id"] == "z9_he":
+        assert raw.is_hlg is False
     assert raw.color_matrix is not None and raw.color_matrix.shape == (3, 3)
     assert raw.camera_whitebalance is not None and raw.camera_whitebalance[1] == 1.0
 

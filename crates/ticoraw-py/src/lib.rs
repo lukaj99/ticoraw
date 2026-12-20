@@ -230,6 +230,7 @@ struct RawImage {
     /// Exposure (EV) a raw processor should add, as in DNG `BaselineExposure`, or `None`.
     #[pyo3(get)]
     baseline_exposure: Option<f64>,
+    /// Whether the frame was shot in Nikon's HLG tone mode.
     #[pyo3(get)]
     is_hlg: bool,
 }

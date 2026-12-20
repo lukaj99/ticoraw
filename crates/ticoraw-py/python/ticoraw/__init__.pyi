@@ -72,6 +72,9 @@ class RawImage:
     @property
     def baseline_exposure(self) -> float | None:
         """EV a raw processor should add (DNG ``BaselineExposure``), or None."""
+    @property
+    def is_hlg(self) -> bool:
+        """Whether the frame was shot in Nikon's HLG tone mode."""
 
 def read(source: _Source) -> RawImage:
     """Decode a Nikon HE/HE* NEF. The GIL is released while reading and decoding."""
