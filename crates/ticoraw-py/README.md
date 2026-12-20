@@ -79,6 +79,7 @@ the same, so code written for rawpy mostly carries over:
 | `orientation` | TIFF `Orientation` (1 = normal, 6 / 8 = portrait) |
 | `crop` | The camera's recommended crop `(x, y, width, height)`, or `None` |
 | `baseline_exposure` | EV a raw processor should add (DNG `BaselineExposure`), or `None` |
+| `is_hlg` | `True` when the frame was shot in Nikon's HLG tone mode |
 
 ## API
 
@@ -113,9 +114,10 @@ The package ships type hints (`py.typed`).
 ```sh
 cd crates/ticoraw-py
 python -m venv .venv && . .venv/bin/activate
-pip install maturin pytest numpy        # rawpy too, for the cross-checks
+pip install maturin pytest numpy mypy   # rawpy too, for the cross-checks
 maturin develop --release
 pytest
+python -m mypy.stubtest ticoraw
 ```
 
 The tests need no camera files. Two environment variables add real decodes:
